@@ -1,3 +1,11 @@
+/*
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
 package com.jagornet.dhcp.server.rest.api;
 
 import java.net.InetAddress;
@@ -5,8 +13,8 @@ import java.net.UnknownHostException;
 import java.util.Collection;
 import java.util.Date;
 
+import com.jagornet.dhcp.core.option.base.DhcpOption;
 import com.jagornet.dhcp.server.db.DhcpLease;
-import com.jagornet.dhcp.server.db.DhcpOption;
 
 /**
  * Container/wrapper class for auto-marshalling of DhcpLease to/from JSON

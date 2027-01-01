@@ -1,28 +1,11 @@
 /*
- * Copyright 2009-2014 Jagornet Technologies, LLC.  All Rights Reserved.
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
  *
- * This software is the proprietary information of Jagornet Technologies, LLC. 
- * Use is subject to license terms.
- *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-/*
- *   This file V4AddressBindingPool.java is part of Jagornet DHCP.
- *
- *   Jagornet DHCP is free software: you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published by
- *   the Free Software Foundation, either version 3 of the License, or
- *   (at your option) any later version.
- *
- *   Jagornet DHCP is distributed in the hope that it will be useful,
- *   but WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *   GNU General Public License for more details.
- *
- *   You should have received a copy of the GNU General Public License
- *   along with Jagornet DHCP.  If not, see <http://www.gnu.org/licenses/>.
- *
- */
 package com.jagornet.dhcp.server.request.binding;
 
 import java.io.IOException;
@@ -77,14 +60,10 @@ public class V4AddressBindingPool implements BindingPool, DhcpV4OptionConfigObje
 		try {
 			this.range = new Range(pool.getRange());
 		} 
-		catch (NumberFormatException ex) {
+		catch (NumberFormatException | UnknownHostException ex) {
 			log.error("Invalid AddressPool definition", ex);
 			throw new DhcpServerConfigException("Invalid AddressPool definition", ex);
 		} 
-		catch (UnknownHostException ex) {
-			log.error("Invalid AddressPool definition", ex);
-			throw new DhcpServerConfigException("Invalid AddressPool definition", ex);
-		}
 		freeList = 
 			new FreeList(new BigInteger(range.getStartAddress().getAddress()),
 					new BigInteger(range.getEndAddress().getAddress()));
@@ -312,25 +291,21 @@ public class V4AddressBindingPool implements BindingPool, DhcpV4OptionConfigObje
 
 	@Override
 	public long getPreferredLifetime() {
-		// TODO: check this overloaded use of v6 interface
 		return getLeasetime();
 	}
 
 	@Override
 	public long getValidLifetime() {
-		// TODO: check this overloaded use of v6 interface
 		return getLeasetime();
 	}
 
 	@Override
 	public long getPreferredLifetimeMs() {
-		// TODO: check this overloaded use of v6 interface
 		return getLeasetimeMs();
 	}
 
 	@Override
 	public long getValidLifetimeMs() {
-		// TODO: check this overloaded use of v6 interface
 		return getLeasetimeMs();
 	}
 

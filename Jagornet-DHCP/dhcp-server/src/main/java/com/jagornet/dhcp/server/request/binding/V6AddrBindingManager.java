@@ -1,33 +1,15 @@
 /*
- * Copyright 2009-2014 Jagornet Technologies, LLC.  All Rights Reserved.
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
  *
- * This software is the proprietary information of Jagornet Technologies, LLC. 
- * Use is subject to license terms.
- *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-/*
- *   This file V6AddrBindingManager.java is part of Jagornet DHCP.
- *
- *   Jagornet DHCP is free software: you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published by
- *   the Free Software Foundation, either version 3 of the License, or
- *   (at your option) any later version.
- *
- *   Jagornet DHCP is distributed in the hope that it will be useful,
- *   but WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *   GNU General Public License for more details.
- *
- *   You should have received a copy of the GNU General Public License
- *   along with Jagornet DHCP.  If not, see <http://www.gnu.org/licenses/>.
- *
- */
 package com.jagornet.dhcp.server.request.binding;
 
 import java.net.InetAddress;
 import java.net.UnknownHostException;
-import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -38,6 +20,7 @@ import org.slf4j.LoggerFactory;
 
 import com.jagornet.dhcp.core.message.DhcpMessage;
 import com.jagornet.dhcp.core.message.DhcpV6Message;
+import com.jagornet.dhcp.core.option.base.DhcpOption;
 import com.jagornet.dhcp.core.option.v6.DhcpV6ClientFqdnOption;
 import com.jagornet.dhcp.core.util.DhcpConstants;
 import com.jagornet.dhcp.server.config.DhcpConfigObject;
@@ -52,7 +35,6 @@ import com.jagornet.dhcp.server.config.xml.V6AddressBinding;
 import com.jagornet.dhcp.server.config.xml.V6AddressBindingsType;
 import com.jagornet.dhcp.server.config.xml.V6AddressPool;
 import com.jagornet.dhcp.server.config.xml.V6AddressPoolsType;
-import com.jagornet.dhcp.server.db.DhcpOption;
 import com.jagornet.dhcp.server.db.IaAddress;
 import com.jagornet.dhcp.server.db.IdentityAssoc;
 import com.jagornet.dhcp.server.request.ddns.DdnsCallback;
@@ -70,7 +52,7 @@ public abstract class V6AddrBindingManager extends BaseAddrBindingManager
 {
 	private static Logger log = LoggerFactory.getLogger(V6AddrBindingManager.class);
     
-	public V6AddrBindingManager()
+	protected V6AddrBindingManager()
 	{
 		super();
 	}
@@ -107,7 +89,7 @@ public abstract class V6AddrBindingManager extends BaseAddrBindingManager
     protected List<? extends BindingPool> buildBindingPools(Link link) 
     		throws DhcpServerConfigException
     {
-		List<V6AddressBindingPool> bindingPools = new ArrayList<V6AddressBindingPool>();
+		List<V6AddressBindingPool> bindingPools = new ArrayList<>();
 		// Put the filtered pools first in the list of pools on this link
 		LinkFiltersType linkFiltersType = link.getLinkFilters();
 		if (linkFiltersType != null) {
@@ -151,30 +133,8 @@ public abstract class V6AddrBindingManager extends BaseAddrBindingManager
 		else {
 			log.info("PoolsType is null for Link: " + link.getName());
 		}
-
-//TODO this is very dangerous if the server is managing
-//	    both NA and TA address pools because we'd delete
-//	    all the addresses in pools of the other type
-//		reconcilePools(bindingPools);
 		
 		return bindingPools;
-    }
-    
-    /**
-     * Reconcile pools.  Delete any IaAddress objects not contained
-     * within the given list of AddressBindingPools.
-     * 
-     * @param bindingPools the list of AddressBindingPools
-     */
-    protected void reconcilePools(List<V6AddressBindingPool> bindingPools)
-    {
-    	if ((bindingPools != null) && !bindingPools.isEmpty()) {
-    		List<Range> ranges = new ArrayList<Range>();
-    		for (V6AddressBindingPool bp : bindingPools) {
-				ranges.add(bp.getRange());
-			}
-        	iaMgr.reconcileIaAddresses(ranges);
-    	}
     }
     
     /**
@@ -248,7 +208,7 @@ public abstract class V6AddrBindingManager extends BaseAddrBindingManager
     protected List<? extends StaticBinding> buildStaticBindings(Link link) 
 			throws DhcpServerConfigException
 	{
-		List<V6StaticAddressBinding> staticBindings = new ArrayList<V6StaticAddressBinding>();
+		List<V6StaticAddressBinding> staticBindings = new ArrayList<>();
 		V6AddressBindingsType bindingsType = getV6AddressBindingsType(link);
 		if (bindingsType != null) {
 			List<V6AddressBinding> bindings = bindingsType.getBindingList();
@@ -300,8 +260,9 @@ public abstract class V6AddrBindingManager extends BaseAddrBindingManager
 	    		if (opts != null) {
 	    			for (DhcpOption opt : opts) {
 	    				if (opt.getCode() == DhcpConstants.V6OPTION_CLIENT_FQDN) {
-	    					clientFqdnOption = new DhcpV6ClientFqdnOption();
-	    					clientFqdnOption.decode(ByteBuffer.wrap(opt.getValue()));
+//	    					clientFqdnOption = new DhcpV6ClientFqdnOption();
+//	    					clientFqdnOption.decode(ByteBuffer.wrap(opt.getValue()));
+	    					clientFqdnOption = (DhcpV6ClientFqdnOption)opt;
 	    					break;
 	    				}
 	    			}
@@ -378,7 +339,7 @@ public abstract class V6AddrBindingManager extends BaseAddrBindingManager
 		Binding binding = new Binding(ia, clientLink);
 		Collection<? extends IaAddress> iaAddrs = ia.getIaAddresses();
 		if ((iaAddrs != null) && !iaAddrs.isEmpty()) {
-			List<V6BindingAddress> bindingAddrs = new ArrayList<V6BindingAddress>();
+			List<V6BindingAddress> bindingAddrs = new ArrayList<>();
 			for (IaAddress iaAddr : iaAddrs) {
 // off-link check needed only for v4?
 //				if (!clientLink.getSubnet().contains(iaAddr.getIpAddress())) {
@@ -427,7 +388,7 @@ public abstract class V6AddrBindingManager extends BaseAddrBindingManager
 				findBindingPool(clientLink.getLink(), inetAddr, requestMsg);
 		if (bp != null) {
 			// binding loaded from DB will contain the stored options
-	    	V6BindingAddress bindingAddr = new V6BindingAddress(iaAddr, (V6AddressBindingPool)bp);
+	    	V6BindingAddress bindingAddr = new V6BindingAddress(iaAddr, bp);
 	    	// TODO: setBindingObjectTimes?  see buildBindingObject
 			// update the options with whatever may now be configured
 	    	setDhcpOptions(bindingAddr, clientLink, (DhcpV6Message)requestMsg, bp);

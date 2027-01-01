@@ -1,28 +1,11 @@
 /*
- * Copyright 2009-2014 Jagornet Technologies, LLC.  All Rights Reserved.
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
  *
- * This software is the proprietary information of Jagornet Technologies, LLC. 
- * Use is subject to license terms.
- *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-/*
- *   This file BaseBindingManager.java is part of Jagornet DHCP.
- *
- *   Jagornet DHCP is free software: you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published by
- *   the Free Software Foundation, either version 3 of the License, or
- *   (at your option) any later version.
- *
- *   Jagornet DHCP is distributed in the hope that it will be useful,
- *   but WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *   GNU General Public License for more details.
- *
- *   You should have received a copy of the GNU General Public License
- *   along with Jagornet DHCP.  If not, see <http://www.gnu.org/licenses/>.
- *
- */
 package com.jagornet.dhcp.server.request.binding;
 
 import java.io.IOException;
@@ -52,7 +35,7 @@ import com.jagornet.dhcp.server.config.DhcpServerConfigException;
 import com.jagornet.dhcp.server.config.DhcpServerConfiguration;
 import com.jagornet.dhcp.server.config.xml.Link;
 import com.jagornet.dhcp.server.config.xml.LinkFilter;
-import com.jagornet.dhcp.server.db.DhcpOption;
+import com.jagornet.dhcp.server.db.DbDhcpOption;
 import com.jagornet.dhcp.server.db.IaAddress;
 import com.jagornet.dhcp.server.db.IaManager;
 import com.jagornet.dhcp.server.db.IdentityAssoc;
@@ -63,7 +46,7 @@ import com.jagornet.dhcp.server.db.IdentityAssoc;
  * 
  * @author A. Gregory Rabil
  */
-public abstract class BaseBindingManager
+public abstract class BaseBindingManager implements BindingManager
 {
 	private static Logger log = LoggerFactory.getLogger(BaseBindingManager.class);
 	
@@ -118,7 +101,7 @@ public abstract class BaseBindingManager
     {
 		SortedMap<Subnet, DhcpLink> linkMap = serverConfig.getLinkMap();
 		if ((linkMap != null) && !linkMap.isEmpty()) {
-    		bindingPoolMap = new HashMap<String, List<? extends BindingPool>>();
+    		bindingPoolMap = new HashMap<>();
 			for (DhcpLink dhcpLink : linkMap.values()) {
 				List<? extends BindingPool> bindingPools = buildBindingPools(dhcpLink.getLink());
 				if ((bindingPools != null) && !bindingPools.isEmpty()) {
@@ -160,7 +143,7 @@ public abstract class BaseBindingManager
     {
 		SortedMap<Subnet, DhcpLink> linkMap = serverConfig.getLinkMap();
 		if (linkMap != null) {
-    		staticBindingMap = new HashMap<String, List<? extends StaticBinding>>();
+    		staticBindingMap = new HashMap<>();
 			for (DhcpLink dhcpLink : linkMap.values()) {
 				List<? extends StaticBinding> staticBindings = buildStaticBindings(dhcpLink.getLink());
 				if ((staticBindings != null) && !staticBindings.isEmpty()) {
@@ -396,9 +379,9 @@ public abstract class BaseBindingManager
 				Map<Integer, com.jagornet.dhcp.core.option.base.DhcpOption> msgOptions =
 						bindingObjs.iterator().next().getDhcpOptionMap();
 				// convert the "configured" options to options to be stored in lease database
-				Collection<DhcpOption> dhcpOptions = convertDhcpOptions(msgOptions);
+				//Collection<DbDhcpOption> dhcpOptions = convertDhcpOptions(msgOptions);
 				try {
-					iaMgr.createIA(binding, dhcpOptions);
+					iaMgr.createIA(binding, msgOptions.values());
 				}
 				catch (Exception ex) {
 					log.error("Failed to create persistent binding", ex);
@@ -458,9 +441,9 @@ public abstract class BaseBindingManager
 				Map<Integer, com.jagornet.dhcp.core.option.base.DhcpOption> msgOptions =
 						bindingObjs.iterator().next().getDhcpOptionMap();
 				// convert the "configured" options to options to be stored in lease database
-				Collection<DhcpOption> dhcpOptions = convertDhcpOptions(msgOptions);
+				//Collection<DbDhcpOption> dhcpOptions = convertDhcpOptions(msgOptions);
 				try {
-					iaMgr.createIA(binding, dhcpOptions);
+					iaMgr.createIA(binding, msgOptions.values());
 				}
 				catch (Exception ex) {
 					log.error("Failed to create persistent binding", ex);
@@ -536,11 +519,12 @@ public abstract class BaseBindingManager
 		Map<Integer, com.jagornet.dhcp.core.option.base.DhcpOption> msgOptions =
 				bindingObjs.iterator().next().getDhcpOptionMap();
 		// convert the "configured" options to options to be stored in lease database
-		Collection<DhcpOption> dhcpOptions = convertDhcpOptions(msgOptions);
+		//Collection<DbDhcpOption> dhcpOptions = convertDhcpOptions(msgOptions);
 		binding.setState(state);
 		try {
 			log.info("Updating binding");
-			iaMgr.updateIA(binding, addIaAddresses, updateIaAddresses, delIaAddresses, dhcpOptions);
+			iaMgr.updateIA(binding, addIaAddresses, updateIaAddresses, 
+							delIaAddresses, msgOptions.values());
 			log.info("Binding updated: " + binding.toString());
 			return binding;	// if we get here, it worked
 		}
@@ -608,11 +592,12 @@ public abstract class BaseBindingManager
 			msgOptions = bindingObjs.iterator().next().getDhcpOptionMap();
 		}
 		// convert the "configured" options to options to be stored in lease database
-		Collection<DhcpOption> dhcpOptions = convertDhcpOptions(msgOptions);
+		//Collection<DbDhcpOption> dhcpOptions = convertDhcpOptions(msgOptions);
 
 		binding.setState(IaAddress.RESERVED);
 		try {
-			iaMgr.updateIA(binding, addIaAddresses, updateIaAddresses, delIaAddresses, dhcpOptions);
+			iaMgr.updateIA(binding, addIaAddresses, updateIaAddresses, 
+							delIaAddresses, msgOptions.values());
 			return binding;	// if we get here, it worked
 		}
 		catch (Exception ex) {
@@ -635,7 +620,7 @@ public abstract class BaseBindingManager
 	protected List<InetAddress> getInetAddrs(DhcpLink clientLink, byte[] duid, byte iatype, long iaid,
 			List<InetAddress> requestAddrs, DhcpMessage requestMsg)
 	{
-		List<InetAddress> inetAddrs = new ArrayList<InetAddress>();
+		List<InetAddress> inetAddrs = new ArrayList<>();
 		
 		if ((requestAddrs != null) && !requestAddrs.isEmpty() ) {
 			for (InetAddress reqAddr : requestAddrs) {
@@ -895,7 +880,7 @@ public abstract class BaseBindingManager
 			List<InetAddress> inetAddrs, DhcpMessage requestMsg,
 			byte state)
 	{
-		Set<BindingObject> bindingObjs = new HashSet<BindingObject>();
+		Set<BindingObject> bindingObjs = new HashSet<>();
 		for (InetAddress inetAddr : inetAddrs) {
 			if (log.isDebugEnabled())
 				log.debug("Creating BindingObject for IP=" + inetAddr.getHostAddress());
@@ -964,13 +949,13 @@ public abstract class BaseBindingManager
     		List<Integer> requestedCodes = requestMsg.getRequestedOptionCodes();
     		if ((requestedCodes != null) && !requestedCodes.isEmpty()) {
     			log.debug("Client requested option codes: " + requestedCodes);
-    			Map<Integer, com.jagornet.dhcp.core.option.base.DhcpOption> _optionMap = new HashMap<Integer, com.jagornet.dhcp.core.option.base.DhcpOption>();
+    			Map<Integer, com.jagornet.dhcp.core.option.base.DhcpOption> filteredMap = new HashMap<>();
     			for (Map.Entry<Integer, com.jagornet.dhcp.core.option.base.DhcpOption> option : optionMap.entrySet()) {
 					if (requestedCodes.contains(option.getKey())) {
-						_optionMap.put(option.getKey(), option.getValue());
+						filteredMap.put(option.getKey(), option.getValue());
 					}
 				}
-    			optionMap = _optionMap;
+    			optionMap = filteredMap;
     		}
     		else {
     			log.debug("No options requested by client, including all configured options");
@@ -988,16 +973,16 @@ public abstract class BaseBindingManager
 	 *                               options from the client, if applicable
 	 * @return
 	 */
-	public static Collection<DhcpOption> convertDhcpOptions(
+	public static Collection<DbDhcpOption> convertDhcpOptions(
 			Map<Integer, com.jagornet.dhcp.core.option.base.DhcpOption> effectiveDhcpOptionMap) {
 		
-		Collection<DhcpOption> dhcpOptions = null;
+		Collection<DbDhcpOption> dhcpOptions = null;
 		if ((effectiveDhcpOptionMap != null) && !effectiveDhcpOptionMap.isEmpty()) {
-			dhcpOptions = new ArrayList<DhcpOption>();
+			dhcpOptions = new ArrayList<>();
 			for (com.jagornet.dhcp.core.option.base.DhcpOption effectiveDhcpOption : 
 				 effectiveDhcpOptionMap.values()) {
 				try {
-					dhcpOptions.add(DhcpOption.fromConfigDhcpOption(effectiveDhcpOption));
+					dhcpOptions.add(DbDhcpOption.fromConfigDhcpOption(effectiveDhcpOption));
 				} catch (IOException e) {
 					log.error("Failed to convert config option code=" + effectiveDhcpOption.getCode());
 				}

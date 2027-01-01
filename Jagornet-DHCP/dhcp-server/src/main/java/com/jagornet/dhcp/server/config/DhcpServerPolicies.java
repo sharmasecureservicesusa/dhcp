@@ -1,28 +1,11 @@
 /*
- * Copyright 2009-2014 Jagornet Technologies, LLC.  All Rights Reserved.
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
  *
- * This software is the proprietary information of Jagornet Technologies, LLC. 
- * Use is subject to license terms.
- *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-/*
- *   This file DhcpServerPolicies.java is part of Jagornet DHCP.
- *
- *   Jagornet DHCP is free software: you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published by
- *   the Free Software Foundation, either version 3 of the License, or
- *   (at your option) any later version.
- *
- *   Jagornet DHCP is distributed in the hope that it will be useful,
- *   but WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *   GNU General Public License for more details.
- *
- *   You should have received a copy of the GNU General Public License
- *   along with Jagornet DHCP.  If not, see <http://www.gnu.org/licenses/>.
- *
- */
 package com.jagornet.dhcp.server.config;
 
 import java.io.FileReader;
@@ -55,6 +38,11 @@ import com.jagornet.dhcp.server.rest.JerseyRestServer;
  */
 public class DhcpServerPolicies
 {
+			
+	private static final String TRUE = "true";
+	private static final String FALSE = "false";
+	private static final String JAGORNET = "jagornet";
+
 	/**
 	 * The Property enum.
 	 */
@@ -63,21 +51,26 @@ public class DhcpServerPolicies
 		BINDING_MANAGER_REAPER_STARTUP_DELAY("binding.manager.reaper.startupDelay", "10000"),
 		BINDING_MANAGER_REAPER_RUN_PERIOD("binding.manager.reaper.runPeriod", "60000"),
 		BINDING_MANAGER_OFFER_EXPIRATION("binding.manager.offerExpiration", "120000"),
-		BINDING_MANAGER_DELETE_OLD_BINDINGS("binding.manager.deleteOldBindings", "false"),
+		BINDING_MANAGER_DELETE_OLD_BINDINGS("binding.manager.deleteOldBindings", FALSE),
 		// caching is buggy and not really faster, so turn it off for now
 		BINDING_MANAGER_IA_CACHE_SIZE("binding.manager.iaCacheSize", "0"),
 		// caching is buggy and not really faster, so turn it off for now
 		BINDING_MANAGER_LEASE_CACHE_SIZE("binding.manager.leaseCacheSize", "0"),
+		BINDING_MANAGER_RECONCILE_POOLS_ON_STARTUP("binding.manager.reconcilePoolsOnStartup", TRUE),
 
 		CHANNEL_THREADPOOL_SIZE("channel.threadPoolSize", "16"),
 		CHANNEL_READ_BUFFER_SIZE("channel.readBufferSize", "307200"),		// 300 bytes x 1K clients
 		CHANNEL_WRITE_BUFFER_SIZE("channel.writeBufferSize", "307200"),		// 300 bytes x 1K clients
 		
-		DATABASE_SCHEMA_TYTPE("database.schemaType", "jdbc-h2"),	// h2 performs best
+		DATABASE_SCHEMA_TYPE("database.schemaType", "jdbc-h2"),	// h2 performs best
 		DATABASE_SCHEMA_VERSION("database.schemaVersion", "2"),
 		
 		DDNS_UPDATE("ddns.update", "none"),	// acceptable values: none, server, client, etc...
-		DDNS_SYNCHRONIZE("ddns.synchronize", "false"),
+		DDNS_MODE("ddns.mode", "disabled"),	// acceptable values: disabled, server, client
+		DDNS_RECORD_TYPE("ddns.record.type", "dhcid"),	// acceptable values: dhcid, txt
+		DDNS_CONFLICT_STRATEGY("ddns.conflict.strategy", "strict"),	// acceptable values: strict, replace-dynamic, unconditional
+		DDNS_DYNAMIC_TOKEN("ddns.dynamic.token", "dynamic"),
+		DDNS_SYNCHRONIZE("ddns.synchronize", FALSE),
 		DDNS_DOMAIN("ddns.domain", ""),
 		DDNS_TTL("ddns.ttl", "0.3"),	// 1/3 of the lifetime
 		DDNS_SERVER("ddns.server", ""),
@@ -91,25 +84,37 @@ public class DhcpServerPolicies
 		DDNS_FORWARD_ZONE_TSIG_ALGORITHM("ddns.forward.zone.tsig.algorithm", ""),
 		DDNS_FORWARD_ZONE_TSIG_KEYDATA("ddns.forward.zone.tsig.keyData", ""),
 		DDNS_REVERSE_ZONE_NAME("ddns.reverse.zone.name", ""),
-		DDNS_REVERSE_ZONE_BITLENGTH("ddns.reverse.zone.bitLength", "64"),
+		DDNS_REVERSE_ZONE_BITLENGTH("ddns.reverse.zone.bitLength", "0"),
 		DDNS_REVERSE_ZONE_TTL("ddns.reverse.zone.ttl", "0.3"),
 		DDNS_REVERSE_ZONE_SERVER("ddns.reverse.zone.server", ""),
 		DDNS_REVERSE_ZONE_TSIG_KEYNAME("ddns.reverse.zone.tsig.keyName", ""),
 		DDNS_REVERSE_ZONE_TSIG_ALGORITHM("ddns.reverse.zone.tsig.algorithm", ""),
 		DDNS_REVERSE_ZONE_TSIG_KEYDATA("ddns.reverse.zone.tsig.keyData", ""),
+
+		HOSTNAME_MODE("hostname.mode", "as-is"),
+		HOSTNAME_GENERATE_TEMPLATE("hostname.generate.template", "host-${ip.dashed}"),
+		HOSTNAME_SCRUB_ALLOW_UNDERSCORES("hostname.scrub.allowUnderscores", FALSE),
+		HOSTNAME_SCRUB_REPLACE_CHAR("hostname.scrub.replaceChar", "-"),
+		HOSTNAME_SCRUB_COLLAPSE_HYPHENS("hostname.scrub.collapseHyphens", TRUE),
+		HOSTNAME_SCRUB_STRIP_DOMAINS("hostname.scrub.stripDomains", "local,lan,home"),
+		HOSTNAME_SEND_OPTION12("hostname.sendOption12", "on-change"),
 		
 		DHCP_PROCESSOR_RECENT_MESSAGE_TIMER("dhcp.processor.recentMessageTimer", "5000"),
-		DHCP_IGNORE_LOOPBACK("dhcp.ignoreLoopback", "true"),
-		DHCP_IGNORE_LINKLOCAL("dhcp.ignoreLinkLocal", "true"),
-		DHCP_IGNORE_SELF_PACKETS("dhcp.ignoreSelfPackets", "true"),
+		DHCP_IGNORE_LOOPBACK("dhcp.ignoreLoopback", TRUE),
+		DHCP_IGNORE_LINKLOCAL("dhcp.ignoreLinkLocal", TRUE),
+		DHCP_IGNORE_SELF_PACKETS("dhcp.ignoreSelfPackets", TRUE),
 		
-		DHCP_SEND_REQUESTED_OPTIONS_ONLY("dhcp.sendRequestedOptionsOnly", "false"),
-		DHCP_SUPPORT_RAPID_COMMIT("dhcp.supportRapidCommit", "false"),
+		DHCP_SEND_REQUESTED_OPTIONS_ONLY("dhcp.sendRequestedOptionsOnly", FALSE),
+		DHCP_SUPPORT_RAPID_COMMIT("dhcp.supportRapidCommit", FALSE),
 		
 		V4_HEADER_SNAME("v4.header.sname", ""),
 		V4_HEADER_FILENAME("v4.header.filename", ""),
 		V4_IGNORED_MACS("v4.ignoredMacAddrs", "000000000000, FFFFFFFFFFFF"),
+		V4_EXCLUDED_MACS_FILE("v4.excludedMacAddrsFile", ""),
+		V4_INCLUDED_MACS_FILE("v4.includedMacAddrsFile", ""),
 		V4_DEFAULT_LEASETIME("v4.defaultLeasetime", "3600"),
+		V4_SUBNET_SELECTION("v4.subnetSelection", FALSE),
+		V4_SERVER_ID_OVERRIDE("v4.serverIdOverride", FALSE),
 		V4_PINGCHECK_TIMEOUT("v4.pingCheckTimeout", "0"),
 
 		V6_IA_NA_T1("v6.iaNaT1", "0.5"),
@@ -118,28 +123,31 @@ public class DhcpServerPolicies
 		V6_IA_PD_T2("v6.iaPdT2", "0.8"),
 		V6_PREFERRED_LIFETIME("v6.preferredLifetime", "3600"),
 		V6_VALID_LIFETIME("v6.validLifetime", "3600"),
-		V6_VERIFY_UNKNOWN_REBIND("v6.verifyUnknownRebind", "false"),
+		V6_VERIFY_UNKNOWN_REBIND("v6.verifyUnknownRebind", FALSE),
+		V6_EXCLUDED_DUIDS_FILE("v6.excludedDuidsFile", ""),
+		V6_INCLUDED_DUIDS_FILE("v6.includedDuidsFile", ""),
 		
 		HA_ROLE("ha.role", ""),
-		HA_USERNAME("ha.username", "hapeer"),
-		HA_PASSWORD("ha.password", "jagornet"),
-		HA_PEER_USERNAME("ha.peerUsername", "hapeer"),
-		HA_PEER_PASSWORD("ha.peerPassword", "jagornet"),
+		HA_PROTOCOL("ha.protocol", "grpc"),	// rest or grpc
+		HA_USERNAME("ha.username", "hapeer"),		// for rest
+		HA_PASSWORD("ha.password", JAGORNET),	// for rest
+		HA_PEER_USERNAME("ha.peerUsername", "hapeer"),	// for rest
+		HA_PEER_PASSWORD("ha.peerPassword", JAGORNET),	// for rest
 		HA_DATABASE_FILE("ha.stateDbFile", "db/ha/jagornet-ha-state.db"),
 		HA_DATABASE_MAX_STORED_STATES("ha.maxStoredStates", "10"),
-		HA_BINDING_UPDATE_MODE("ha.bindingUpdateMode", "sync"),	// sync, async, database
+		HA_BINDING_UPDATE_MODE("ha.bindingUpdateMode", "sync"),	// sync, async, database 
 		HA_PEER_SERVER("ha.peerServer", ""),
 		HA_PEER_PORT("ha.peerPort", String.valueOf(JerseyRestServer.HTTPS_SERVER_PORT)),
 		HA_POLL_SECONDS("ha.pollSeconds", "30"),
 		HA_POLL_REPLY_TIMEOUT("ha.pollReplyTimeout", "1000"),	// milliseconds
 		HA_POLL_REPLY_FAILURE_COUNT("ha.pollReplyFailureCount", "5"),
-		HA_CONTROL_REQUEST_ALL_LEASES_ON_RESTART("ha.requestAllLeasesOnRestart", "true"),
+		HA_CONTROL_REQUEST_ALL_LEASES_ON_RESTART("ha.requestAllLeasesOnRestart", TRUE),
 		
-		REST_API_USERNAME("rest.api.username", "jagornet"),
-		REST_API_PASSWORD("rest.api.password", "jagornet"),
+		REST_API_USERNAME("rest.api.username", JAGORNET),
+		REST_API_PASSWORD("rest.api.password", JAGORNET),
 		;
-		
-	    /** The key. */
+
+		/** The key. */
     	private final String key;
 	    
     	/** The value. */
@@ -392,6 +400,9 @@ public class DhcpServerPolicies
      */
     public static String effectivePolicy(Link link, Property prop)
     {
+    	if (link == null) {
+    		return globalPolicy(prop);
+    	}
     	String policy = getPolicy(link.getPolicies(), prop.key());
     	if (policy != null) {
     		return policy;
@@ -737,7 +748,54 @@ public class DhcpServerPolicies
 			DhcpConfigObject configObj, Link link, Property prop)
     {
     	return Float.parseFloat(effectivePolicy(requestMsg, configObj, link, prop));
-    }    
+    }
+
+    /**
+     * Effective DDNS mode, supporting modern ddns.mode and legacy ddns.update fallback.
+     *
+     * @param requestMsg the request msg
+     * @param link the link
+     * @return the effective ddns mode string ("disabled", "server", or "client")
+     */
+    public static String effectiveDdnsMode(DhcpMessage requestMsg, Link link) {
+    	return effectiveDdnsMode(requestMsg, null, link);
+    }
+
+    /**
+     * Effective DDNS mode, supporting modern ddns.mode and legacy ddns.update fallback.
+     *
+     * @param requestMsg the request msg
+     * @param configObj the config obj
+     * @param link the link
+     * @return the effective ddns mode string ("disabled", "server", or "client")
+     */
+    public static String effectiveDdnsMode(DhcpMessage requestMsg, DhcpConfigObject configObj, Link link) {
+    	String mode = (configObj != null) 
+    			? effectivePolicy(requestMsg, configObj, link, Property.DDNS_MODE)
+    			: effectivePolicy(requestMsg, link, Property.DDNS_MODE);
+    	if ((mode != null) && !mode.trim().isEmpty() && !mode.trim().equalsIgnoreCase("disabled")) {
+    		return mode.trim().toLowerCase();
+    	}
+    	String update = (configObj != null)
+    			? effectivePolicy(requestMsg, configObj, link, Property.DDNS_UPDATE)
+    			: effectivePolicy(requestMsg, link, Property.DDNS_UPDATE);
+    	if ((update != null) && !update.trim().isEmpty()) {
+    		String u = update.trim().toLowerCase();
+    		if (u.equals("server") || u.equals("always")) {
+    			return "server";
+    		}
+    		if (u.equals("client") || u.equals("honornoupdate") || u.equals("honornoa") || u.equals("honornoaaaa")) {
+    			return "client";
+    		}
+    		if (u.equals("none")) {
+    			return "disabled";
+    		}
+    	}
+    	if ((mode != null) && !mode.trim().isEmpty()) {
+    		return mode.trim().toLowerCase();
+    	}
+    	return "disabled";
+    }
 
     /**
      * Gets the policy.

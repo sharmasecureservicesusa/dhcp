@@ -1,30 +1,14 @@
 /*
- * Copyright 2009-2014 Jagornet Technologies, LLC.  All Rights Reserved.
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
  *
- * This software is the proprietary information of Jagornet Technologies, LLC. 
- * Use is subject to license terms.
- *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-/*
- *   This file LeaseManager.java is part of Jagornet DHCP.
- *
- *   Jagornet DHCP is free software: you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published by
- *   the Free Software Foundation, either version 3 of the License, or
- *   (at your option) any later version.
- *
- *   Jagornet DHCP is distributed in the hope that it will be useful,
- *   but WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *   GNU General Public License for more details.
- *
- *   You should have received a copy of the GNU General Public License
- *   along with Jagornet DHCP.  If not, see <http://www.gnu.org/licenses/>.
- *
- */
 package com.jagornet.dhcp.server.db;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.nio.ByteBuffer;
@@ -43,6 +27,9 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.jagornet.dhcp.core.option.base.DhcpOption;
+import com.jagornet.dhcp.core.option.v4.DhcpV4OptionFactory;
+import com.jagornet.dhcp.core.option.v6.DhcpV6OptionFactory;
 import com.jagornet.dhcp.core.util.Util;
 import com.jagornet.dhcp.server.config.DhcpServerPolicies;
 import com.jagornet.dhcp.server.config.DhcpServerPolicies.Property;
@@ -57,7 +44,8 @@ public abstract class LeaseManager implements IaManager {
 	public abstract int deleteDhcpLease(final DhcpLease lease);
 	public abstract int updateIpAddress(final InetAddress inetAddr, 
 			final byte state, final byte haPeerState, final short prefixlen,
-			final Date start, final Date preferred, final Date valid);
+			final Date start, final Date preferred, final Date valid,
+			final Collection<DhcpOption> iaAddrOptions);
 	public abstract int deleteIpAddress(final InetAddress inetAddr);
 	public abstract int updateIaOptions(final InetAddress inetAddr, 
 			final Collection<DhcpOption> iaOptions);
@@ -68,24 +56,15 @@ public abstract class LeaseManager implements IaManager {
 	public abstract DhcpLease findDhcpLeaseForInetAddr(final InetAddress inetAddr);
 	public abstract List<InetAddress> findExistingLeaseIPs(final InetAddress startAddr, 
 			final InetAddress endAddr);
-	public void findExistingLeaseIPs(final InetAddress startAddr, 
-			final InetAddress endAddr, InetAddressCallbackHandler inetAddressCallbackHandler) {
-		//TODO: implement in all subclasses
-	}
-	public void findExistingLeases(final InetAddress startAddr, 
+	public abstract void findExistingLeaseIPs(final InetAddress startAddr, 
+			final InetAddress endAddr, InetAddressCallbackHandler inetAddressCallbackHandler);
+	public abstract void findExistingLeases(final InetAddress startAddr, 
 								   final InetAddress endAddr,
-								   DhcpLeaseCallbackHandler dhcpLeaseCallbackHandler) {
-		//TODO: implement in all subclasses
-	}
-	public void findUnsyncedLeases(final InetAddress startAddr, 
+								   DhcpLeaseCallbackHandler dhcpLeaseCallbackHandler);
+	public abstract void findUnsyncedLeases(final InetAddress startAddr, 
 			   final InetAddress endAddr,
-			   DhcpLeaseCallbackHandler dhcpLeaseCallbackHandler) {
-		//TODO: implement in all subclasses
-	}
-	public int setAllLeasesUnsynced() {
-		//TODO: implement in all subclasses
-		return 0;
-	}
+			   DhcpLeaseCallbackHandler dhcpLeaseCallbackHandler);
+	public abstract int setAllLeasesUnsynced();
 	public abstract List<DhcpLease> findUnusedLeases(final InetAddress startAddr, 
 			final InetAddress endAddr);
 	public abstract DhcpLease findUnusedLease(final InetAddress startAddr, 
@@ -266,7 +245,7 @@ public abstract class LeaseManager implements IaManager {
         if (lease != null) {
 	        // use a set here, so that if we are getting all bindings, then we don't
 	        // include the lease found above again in the returned collection
-	        Set<DhcpLease> leases = new LinkedHashSet<DhcpLease>();
+	        Set<DhcpLease> leases = new LinkedHashSet<>();
 	        leases.add(lease);
 	        if (allBindings) {
 	        	leases.addAll(findDhcpLeasesForIA(lease.getDuid(), lease.getIatype(), lease.getIaid()));
@@ -315,23 +294,23 @@ public abstract class LeaseManager implements IaManager {
 			byte[] newVal = baseOption.encode().array();
 			// don't store the option code, start with length to
 			// simplify decoding when retrieving from database
-			if (baseOption.isV4()) {
-				newVal = Arrays.copyOfRange(newVal, 1, newVal.length);
-			}
-			else {
-				newVal = Arrays.copyOfRange(newVal, 2, newVal.length);
-			}
+//			if (baseOption.isV4()) {
+//				newVal = Arrays.copyOfRange(newVal, 1, newVal.length);
+//			}
+//			else {
+//				newVal = Arrays.copyOfRange(newVal, 2, newVal.length);
+//			}
 //			DhcpOption dbOption = iaAddr.getDhcpOption(baseOption.getCode());
 			DhcpOption dbOption = findIaAddressOption(iaAddr, baseOption);
 			if (dbOption == null) {
-				dbOption = new com.jagornet.dhcp.server.db.DhcpOption();
-				dbOption.setCode(baseOption.getCode());
-				dbOption.setValue(newVal);
+//				dbOption = new com.jagornet.dhcp.server.db.DhcpOption();
+//				dbOption.setCode(baseOption.getCode());
+//				dbOption.setValue(newVal);
 				setDhcpOption(iaAddr, dbOption);
 			}
 			else {
-				if(!Arrays.equals(dbOption.getValue(), newVal)) {
-					dbOption.setValue(newVal);
+				if(!Arrays.equals(dbOption.encode().array(), newVal)) {
+//					dbOption.setValue(newVal);
 					setDhcpOption(iaAddr, dbOption);
 				}
 			}
@@ -394,12 +373,14 @@ public abstract class LeaseManager implements IaManager {
 		if (!isPrefix) {
 			updateIpAddress(iaAddr.getIpAddress(), 
 					iaAddr.getState(), iaAddr.getHaPeerState(), (short)0,
-					iaAddr.getStartTime(), iaAddr.getPreferredEndTime(), iaAddr.getValidEndTime());
+					iaAddr.getStartTime(), iaAddr.getPreferredEndTime(), iaAddr.getValidEndTime(),
+					iaAddr.getDhcpOptions());
 		}
 		else {
 			updateIpAddress(iaAddr.getIpAddress(), 
 					iaAddr.getState(), iaAddr.getHaPeerState(), prefixLen,
-					iaAddr.getStartTime(), iaAddr.getPreferredEndTime(), iaAddr.getValidEndTime());
+					iaAddr.getStartTime(), iaAddr.getPreferredEndTime(), iaAddr.getValidEndTime(),
+					iaAddr.getDhcpOptions());
 			
 		}
 		if (useLeaseCache()) {
@@ -461,7 +442,7 @@ public abstract class LeaseManager implements IaManager {
 							break;
 						}
 					}
-					if (ia.iaAddresses.size() == 0) {
+					if (ia.iaAddresses.isEmpty()) {
 						iaCache.removeIA(ia);
 					}
 				}
@@ -662,7 +643,7 @@ public abstract class LeaseManager implements IaManager {
 	public void reconcileIaAddresses(List<Range> ranges) {
 		reconcileLeases(ranges);
 		if (useLeaseCache()) {
-// this methond is invoked only during startup, so there is nothing in the cache!
+// this method is invoked only during startup, so there is nothing in the cache!
 //			leaseCache.getAllLeases().stream()
 //				.filter(l -> {
 //					for (Range range : ranges) {
@@ -814,7 +795,7 @@ public abstract class LeaseManager implements IaManager {
 	{
 		List<IaAddress> addrs = null;
         if (leases != null) {
-        	addrs = new ArrayList<IaAddress>();
+        	addrs = new ArrayList<>();
         	for (DhcpLease dhcpLease : leases) {
 				addrs.add(toIaAddress(dhcpLease));
 			}
@@ -846,7 +827,7 @@ public abstract class LeaseManager implements IaManager {
 	{
 		List<IaPrefix> prefixes = null;
         if (leases != null) {
-        	prefixes = new ArrayList<IaPrefix>();
+        	prefixes = new ArrayList<>();
         	for (DhcpLease dhcpLease : leases) {
 				prefixes.add(toIaPrefix(dhcpLease));
 			}
@@ -887,7 +868,7 @@ public abstract class LeaseManager implements IaManager {
 		if (ia != null) {
 			Collection<? extends IaAddress> iaAddrs = ia.getIaAddresses();
 			if ((iaAddrs != null) && !iaAddrs.isEmpty()) {
-				List<DhcpLease> leases = new ArrayList<DhcpLease>();
+				List<DhcpLease> leases = new ArrayList<>();
 				for (IaAddress iaAddr : iaAddrs) {
 					DhcpLease lease = toDhcpLease(ia, iaAddr, dhcpOptions);
 					leases.add(lease);
@@ -934,22 +915,31 @@ public abstract class LeaseManager implements IaManager {
 	/**
 	 * Encode options.
 	 *
-	 * @param dhcpOptions the dhcp options
+	 * @param dhcpOptions the collection of DhcpOptions
+	 * @param v4 is DHCPv4? (not used)
+	 * 
 	 * @return the byte[]
 	 */
-	public static byte[] encodeOptions(Collection<DhcpOption> dhcpOptions)
+	public static byte[] encodeOptions(Collection<DhcpOption> dhcpOptions, boolean v4) 
 	{
         if (dhcpOptions != null) {
-        	ByteBuffer bb = ByteBuffer.allocate(1024);
-            for (DhcpOption option : dhcpOptions) {
-        		bb.putShort((short)option.getCode());
-        		bb.putShort((short)option.getValue().length);
-        		bb.put(option.getValue());
-            }
-            bb.flip();
-            byte[] b = new byte[bb.limit()];
-            bb.get(b);
-            return b;
+        	try {
+        		ByteArrayOutputStream baos = new ByteArrayOutputStream();
+				for (DhcpOption option : dhcpOptions) {
+					ByteBuffer optbuf = option.encode();
+					if (optbuf != null) {
+						byte[] opt = optbuf.array();
+						baos.write(opt, 0, opt.length);
+					}
+					else {
+						log.error("Failed to encode option code=" + option.getCode());
+					}
+				}
+				return baos.toByteArray();
+			} 
+        	catch (IOException ex) {
+				log.error("Failure encoding options", ex);
+			}
         }
         return null;
 	}
@@ -958,23 +948,42 @@ public abstract class LeaseManager implements IaManager {
 	 * Decode options.
 	 *
 	 * @param buf the buf
-	 * @return the collection
+	 * @param v4 is DHCPv4?
+	 * @return the collection of DhcpOptions
 	 */
-	public static Collection<DhcpOption> decodeOptions(byte[] buf)
+	public static Collection<DhcpOption> decodeOptions(String type, byte[] buf, boolean v4)
 	{
 		Collection<DhcpOption> options = null;
         if ((buf != null) && (buf.length > 0)) {
-        	ByteBuffer bb = ByteBuffer.wrap(buf);
-        	options = new ArrayList<DhcpOption>();
-        	while (bb.hasRemaining()) {
-        		DhcpOption option = new DhcpOption();
-        		option.setCode(bb.getShort());
-        		int len = bb.getShort();
-        		byte[] val = new byte[len];
-        		bb.get(val);
-        		option.setValue(val);
-        		options.add(option);
+        	if (log.isDebugEnabled()) {
+        		log.debug("Decoding " + type + " from DhcpLease");
         	}
+        	try {
+        		int i=0;
+				ByteBuffer bb = ByteBuffer.wrap(buf);
+				options = new ArrayList<>();
+				while (bb.hasRemaining()) {
+					if (v4) {
+						short code = Util.getUnsignedByte(bb);
+						DhcpOption v4Opt = DhcpV4OptionFactory.getDhcpOption(code);
+						v4Opt.decode(bb);
+						options.add(v4Opt);
+					}
+					else {
+						int code = Util.getUnsignedShort(bb);
+						DhcpOption v6Opt = DhcpV6OptionFactory.getDhcpOption(code);
+						v6Opt.decode(bb);
+						options.add(v6Opt);
+					}
+					i++;
+				}
+	        	if (log.isDebugEnabled()) {
+	        		log.debug("Decoded " + i + " " + type + " from DhcpLease");
+	        	}
+			}
+        	catch (IOException ex) {
+				log.error("Failure decoding options", ex);
+			}
         }
         return options;
 	}

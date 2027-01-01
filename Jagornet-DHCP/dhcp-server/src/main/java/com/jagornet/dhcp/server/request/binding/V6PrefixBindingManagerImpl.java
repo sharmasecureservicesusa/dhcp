@@ -1,34 +1,18 @@
 /*
- * Copyright 2009-2014 Jagornet Technologies, LLC.  All Rights Reserved.
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
  *
- * This software is the proprietary information of Jagornet Technologies, LLC. 
- * Use is subject to license terms.
- *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-/*
- *   This file V6PrefixBindingManagerImpl.java is part of Jagornet DHCP.
- *
- *   Jagornet DHCP is free software: you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published by
- *   the Free Software Foundation, either version 3 of the License, or
- *   (at your option) any later version.
- *
- *   Jagornet DHCP is distributed in the hope that it will be useful,
- *   but WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *   GNU General Public License for more details.
- *
- *   You should have received a copy of the GNU General Public License
- *   along with Jagornet DHCP.  If not, see <http://www.gnu.org/licenses/>.
- *
- */
 package com.jagornet.dhcp.server.request.binding;
 
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Timer;
@@ -42,6 +26,7 @@ import com.jagornet.dhcp.core.message.DhcpV6Message;
 import com.jagornet.dhcp.core.option.v6.DhcpV6ClientIdOption;
 import com.jagornet.dhcp.core.option.v6.DhcpV6IaPdOption;
 import com.jagornet.dhcp.core.option.v6.DhcpV6IaPrefixOption;
+import com.jagornet.dhcp.core.util.Util;
 import com.jagornet.dhcp.server.config.DhcpLink;
 import com.jagornet.dhcp.server.config.DhcpServerConfigException;
 import com.jagornet.dhcp.server.config.DhcpServerPolicies;
@@ -53,7 +38,6 @@ import com.jagornet.dhcp.server.config.xml.V6PrefixBinding;
 import com.jagornet.dhcp.server.config.xml.V6PrefixBindingsType;
 import com.jagornet.dhcp.server.config.xml.V6PrefixPool;
 import com.jagornet.dhcp.server.config.xml.V6PrefixPoolsType;
-import com.jagornet.dhcp.server.db.DhcpOption;
 import com.jagornet.dhcp.server.db.IaAddress;
 import com.jagornet.dhcp.server.db.IaPrefix;
 import com.jagornet.dhcp.server.db.IdentityAssoc;
@@ -85,7 +69,7 @@ public class V6PrefixBindingManagerImpl
 		long reaperRunPeriod =
 			DhcpServerPolicies.globalPolicyAsLong(Property.BINDING_MANAGER_REAPER_RUN_PERIOD);
 
-		reaper = new Timer("BindingReaper");
+		reaper = new Timer("BindingReaper-PD");
 		reaper.schedule(new ReaperTimerTask(), reaperStartupDelay, reaperRunPeriod);
 	}
     
@@ -109,7 +93,7 @@ public class V6PrefixBindingManagerImpl
     protected List<? extends BindingPool> buildBindingPools(Link link) 
     		throws DhcpServerConfigException
     {
-		List<V6PrefixBindingPool> bindingPools = new ArrayList<V6PrefixBindingPool>();
+		List<V6PrefixBindingPool> bindingPools = new ArrayList<>();
 		// Put the filtered pools first in the list of pools on this link
 		LinkFiltersType linkFiltersType = link.getLinkFilters();
 		if (linkFiltersType != null) {
@@ -168,7 +152,7 @@ public class V6PrefixBindingManagerImpl
     protected void reconcilePools(List<V6PrefixBindingPool> bindingPools)
     {
     	if ((bindingPools != null) && !bindingPools.isEmpty()) {
-    		List<Range> ranges = new ArrayList<Range>();
+    		List<Range> ranges = new ArrayList<>();
     		for (V6PrefixBindingPool bp : bindingPools) {
     			Range range = new Range(bp.getStartAddress(), bp.getEndAddress());
 				ranges.add(range);
@@ -233,7 +217,7 @@ public class V6PrefixBindingManagerImpl
     protected List<? extends StaticBinding> buildStaticBindings(Link link) 
 			throws DhcpServerConfigException
 	{
-		List<V6StaticPrefixBinding> staticBindings = new ArrayList<V6StaticPrefixBinding>();
+		List<V6StaticPrefixBinding> staticBindings = new ArrayList<>();
 		V6PrefixBindingsType bindingsType = link.getV6PrefixBindings();
 		if (bindingsType != null) {
 			List<V6PrefixBinding> bindings = bindingsType.getBindingList();
@@ -313,11 +297,14 @@ public class V6PrefixBindingManagerImpl
 		}
 	}
 	
-	public void releaseIaPrefix(IaPrefix iaPrefix)
+	public void releaseIaPrefix(IdentityAssoc ia, IaPrefix iaPrefix)
 	{
 		try {
+			log.info("Releasing prefix: " + iaPrefix.getIpAddress().getHostAddress() +
+					"/" + iaPrefix.getPrefixLength());
 			if (DhcpServerPolicies.globalPolicyAsBoolean(
 					Property.BINDING_MANAGER_DELETE_OLD_BINDINGS)) {
+				log.debug("Deleting released iaPrefix");
 				iaMgr.deleteIaPrefix(iaPrefix);
 				// free the prefix only if it is deleted from the db,
 				// otherwise, we will get a unique constraint violation
@@ -328,16 +315,31 @@ public class V6PrefixBindingManagerImpl
 				iaPrefix.setStartTime(null);
 				iaPrefix.setPreferredEndTime(null);
 				iaPrefix.setValidEndTime(null);
+				iaPrefix.setDhcpOptions(null);
 				iaPrefix.setState(IaPrefix.AVAILABLE);
-				iaMgr.updateIaPrefix(iaPrefix);
+				// if only one, then update the whole IA/Binding,
+				// and clear out any DhcpOptions on that IA/Binding
+				if ((ia.getIaAddresses().size() == 1) &&
+						ia.getIaAddresses().contains(iaPrefix)) {
+					Binding binding = new Binding(ia, null);
+					binding.setDhcpOptions(null);
+					log.debug("Updating released IA/Binding");
+					iaMgr.updateIA(binding, null, Collections.singletonList(iaPrefix), null, null);
+				}
+				else {
+					log.debug("Updating released iaPrefix");
+					iaMgr.updateIaPrefix(iaPrefix);
+				}
+				log.info("Prefix released: " + iaPrefix.getIpAddress().getHostAddress() +
+						"/" + iaPrefix.getPrefixLength());
 			}
 		}
 		catch (Exception ex) {
-			log.error("Failed to release address", ex);
+			log.error("Failed to release prefix", ex);
 		}
 	}
 	
-	public void declineIaPrefix(IaPrefix iaPrefix)
+	public void declineIaPrefix(IdentityAssoc ia, IaPrefix iaPrefix)
 	{
 		try {
 			iaPrefix.setStartTime(null);
@@ -357,12 +359,14 @@ public class V6PrefixBindingManagerImpl
 	 * 
 	 * @param iaPrefix the ia prefix
 	 */
-	public void expireIaPrefix(IaPrefix iaPrefix)
+	public void expireIaPrefix(IdentityAssoc ia, IaPrefix iaPrefix)
 	{
 		try {
+			log.info("Expiring prefix: " + iaPrefix.getIpAddress().getHostAddress() +
+					"/" + iaPrefix.getPrefixLength());
 			if (DhcpServerPolicies.globalPolicyAsBoolean(
 					Property.BINDING_MANAGER_DELETE_OLD_BINDINGS)) {
-				log.debug("Deleting expired prefix: " + iaPrefix.getIpAddress());
+				log.debug("Deleting expired iaPrefix");
 				iaMgr.deleteIaPrefix(iaPrefix);
 				// free the prefix only if it is deleted from the db,
 				// otherwise, we will get a unique constraint violation
@@ -373,9 +377,23 @@ public class V6PrefixBindingManagerImpl
 				iaPrefix.setStartTime(null);
 				iaPrefix.setPreferredEndTime(null);
 				iaPrefix.setValidEndTime(null);
+				iaPrefix.setDhcpOptions(null);
 				iaPrefix.setState(IaPrefix.AVAILABLE);
-				log.debug("Updating expired prefix: " + iaPrefix.getIpAddress());
-				iaMgr.updateIaPrefix(iaPrefix);
+				// if only one, then update the whole IA/Binding,
+				// and clear out any DhcpOptions on that IA/Binding
+				if ((ia.getIaAddresses().size() == 1) &&
+						ia.getIaAddresses().contains(iaPrefix)) {
+					Binding binding = new Binding(ia, null);
+					binding.setDhcpOptions(null);
+					log.debug("Updating expired IA/Binding");
+					iaMgr.updateIA(binding, null, Collections.singletonList(iaPrefix), null, null);
+				}
+				else {
+					log.debug("Updating expired iaPrefix");
+					iaMgr.updateIaPrefix(iaPrefix);
+				}
+				log.info("Prefix expired: " + iaPrefix.getIpAddress().getHostAddress() +
+						"/" + iaPrefix.getPrefixLength());
 			}
 		}
 		catch (Exception ex) {
@@ -389,6 +407,7 @@ public class V6PrefixBindingManagerImpl
 	 */
 	public void expirePrefixes()
 	{
+		/*
 		List<IaPrefix> expiredPrefs = iaMgr.findExpiredIaPrefixes();
 		if ((expiredPrefs != null) && !expiredPrefs.isEmpty()) {
 			log.info("Found " + expiredPrefs.size() + " expired prefix bindings"); 
@@ -396,6 +415,30 @@ public class V6PrefixBindingManagerImpl
 				expireIaPrefix(iaPrefix);
 			}
 		}
+		*/
+		List<IdentityAssoc> expiredIAs = iaMgr.findExpiredIAs(IdentityAssoc.PD_TYPE);
+		if ((expiredIAs != null) && !expiredIAs.isEmpty()) {
+			log.info("Found " + expiredIAs.size() + " expired bindings of type: " + 
+					IdentityAssoc.iaTypeToString(IdentityAssoc.PD_TYPE));
+			for (IdentityAssoc ia : expiredIAs) {
+				Collection<? extends IaAddress> expiredAddrs = ia.getIaAddresses();
+				if ((expiredAddrs != null) && !expiredAddrs.isEmpty()) {
+					// due to the implementation of findExpiredIAs and more so
+					// LeaseManager.toIdentityAssocs(), each IdentityAssoc
+					// will have only one IaAddress within it to be expired
+					log.info("Found " + expiredAddrs.size() + " expired bindings for IA: " + 
+							"duid=" + Util.toHexString(ia.getDuid()) + " iaid=" + ia.getIaid());
+					for (IaAddress iaAddress : expiredAddrs) {
+						if (iaAddress instanceof IaPrefix) {
+							expireIaPrefix(ia, (IaPrefix)iaAddress);
+						}
+						else {
+							log.warn("Found IaAddress in Prefix Binding: " + iaAddress);
+						}
+					}
+				}
+			}
+		}		
 	}
 	
 	/**
@@ -410,7 +453,7 @@ public class V6PrefixBindingManagerImpl
 		List<InetAddress> inetAddrs = null;
 		List<DhcpV6IaPrefixOption> iaPrefs = iaPdOption.getIaPrefixOptions();
 		if ((iaPrefs != null) && !iaPrefs.isEmpty()) {
-			inetAddrs = new ArrayList<InetAddress>();
+			inetAddrs = new ArrayList<>();
 			for (DhcpV6IaPrefixOption iaPrefix : iaPrefs) {
 				InetAddress inetAddr = iaPrefix.getInetAddress();
 				inetAddrs.add(inetAddr);
@@ -434,7 +477,7 @@ public class V6PrefixBindingManagerImpl
 		Binding binding = new Binding(ia, clientLink);
 		Collection<? extends IaAddress> iaPrefs = ia.getIaAddresses();
 		if ((iaPrefs != null) && !iaPrefs.isEmpty()) {
-			List<V6BindingPrefix> bindingPrefixes = new ArrayList<V6BindingPrefix>();
+			List<V6BindingPrefix> bindingPrefixes = new ArrayList<>();
 			for (IaAddress iaAddr : iaPrefs) {
 // off-link check needed only for v4?
 //				if (!clientLink.getSubnet().contains(iaAddr.getIpAddress())) {
@@ -483,7 +526,7 @@ public class V6PrefixBindingManagerImpl
 				findBindingPool(clientLink.getLink(), inetAddr, requestMsg);
 		if (bp != null) {
 			// binding loaded from DB will contain the stored options
-			V6BindingPrefix bindingPrefix = new V6BindingPrefix(iaPrefix, (V6PrefixBindingPool)bp);
+			V6BindingPrefix bindingPrefix = new V6BindingPrefix(iaPrefix, bp);
 	    	// TODO: setBindingObjectTimes?  see buildBindingObject
 			// update the options with whatever may now be configured
 	    	setDhcpOptions(bindingPrefix, clientLink, (DhcpV6Message)requestMsg, bp);
@@ -562,8 +605,8 @@ public class V6PrefixBindingManagerImpl
 				buildDhcpOptions(clientLink, requestMsg, bp);
 		bindingPrefix.setDhcpOptionMap(effectiveDhcpOptionMap);
 		// convert the "configured" options to options to be stored in lease database
-		Collection<DhcpOption> dhcpOptions = convertDhcpOptions(effectiveDhcpOptionMap);
-		bindingPrefix.setDhcpOptions(dhcpOptions);
+		//Collection<DbDhcpOption> dhcpOptions = convertDhcpOptions(effectiveDhcpOptionMap);
+		bindingPrefix.setDhcpOptions(effectiveDhcpOptionMap.values());
 	}
 	
 	/**
@@ -579,7 +622,7 @@ public class V6PrefixBindingManagerImpl
 			DhcpLink clientLink, DhcpV6Message requestMsg, V6PrefixBindingPool bp) {
 		
 		Map<Integer, com.jagornet.dhcp.core.option.base.DhcpOption> configOptionMap = 
-				serverConfig.effectiveMsgOptions((DhcpV6Message)requestMsg, clientLink, bp);
+				serverConfig.effectiveMsgOptions(requestMsg, clientLink, bp);
 		
     	if (DhcpServerPolicies.effectivePolicyAsBoolean(requestMsg,
     			clientLink.getLink(), Property.DHCP_SEND_REQUESTED_OPTIONS_ONLY)) {
@@ -609,7 +652,7 @@ public class V6PrefixBindingManagerImpl
 			DhcpLink clientLink, DhcpV6Message requestMsg, V6PrefixBindingPool bp) {
 		
 		Map<Integer, com.jagornet.dhcp.core.option.base.DhcpOption> configOptionMap = 
-				serverConfig.effectivePrefixOptions((DhcpV6Message)requestMsg, clientLink, bp);
+				serverConfig.effectivePrefixOptions(requestMsg, clientLink, bp);
 		
     	if (DhcpServerPolicies.effectivePolicyAsBoolean(requestMsg,
     			clientLink.getLink(), Property.DHCP_SEND_REQUESTED_OPTIONS_ONLY)) {

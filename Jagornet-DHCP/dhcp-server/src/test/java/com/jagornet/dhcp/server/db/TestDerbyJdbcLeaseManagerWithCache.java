@@ -1,3 +1,11 @@
+/*
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
 package com.jagornet.dhcp.server.db;
 
 import org.junit.After;
@@ -21,7 +29,7 @@ public class TestDerbyJdbcLeaseManagerWithCache extends AbstractTestLeaseManager
 		AbstractTestLeaseManager.oneTimeSetUp();
 		DhcpServerPolicies.setProperty(Property.BINDING_MANAGER_IA_CACHE_SIZE, "1000");
 		DhcpServerPolicies.setProperty(Property.BINDING_MANAGER_LEASE_CACHE_SIZE, "1000");
-		initializeContext("jdbc-derby", 2);
+		initializeContext(DbSchemaManager.SCHEMATYPE_JDBC_DERBY, BaseTestCase.DEFAULT_SCHEMA_VERSION);
 		leaseManager =  (LeaseManager)config.getIaMgr();
 		log.info("oneTimeSetUp complete");
 	}

@@ -1,34 +1,32 @@
 /*
- * Copyright 2009-2014 Jagornet Technologies, LLC.  All Rights Reserved.
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
  *
- * This software is the proprietary information of Jagornet Technologies, LLC. 
- * Use is subject to license terms.
- *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-/*
- *   This file TestDhcpServerConfiguration.java is part of Jagornet DHCP.
- *
- *   Jagornet DHCP is free software: you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published by
- *   the Free Software Foundation, either version 3 of the License, or
- *   (at your option) any later version.
- *
- *   Jagornet DHCP is distributed in the hope that it will be useful,
- *   but WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *   GNU General Public License for more details.
- *
- *   You should have received a copy of the GNU General Public License
- *   along with Jagornet DHCP.  If not, see <http://www.gnu.org/licenses/>.
- *
- */
 package com.jagornet.dhcp.server.config;
 
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
 import java.util.SortedMap;
 
+import org.codehaus.plexus.util.FileUtils;
+
+import com.jagornet.dhcp.core.message.DhcpV4Message;
+import com.jagornet.dhcp.core.message.DhcpV6Message;
+import com.jagornet.dhcp.core.option.base.DhcpOption;
+import com.jagornet.dhcp.core.option.generic.GenericIpAddressListOption;
+import com.jagornet.dhcp.core.option.generic.GenericIpAddressOption;
+import com.jagornet.dhcp.core.option.v4.DhcpV4SubnetMaskOption;
+import com.jagornet.dhcp.core.option.v6.DhcpV6DnsServersOption;
 import com.jagornet.dhcp.core.util.DhcpConstants;
 import com.jagornet.dhcp.core.util.Subnet;
 import com.jagornet.dhcp.core.util.Util;
@@ -46,7 +44,22 @@ import junit.framework.TestCase;
  */
 public class TestDhcpServerConfiguration extends TestCase
 {
-	
+    Path tmpdir;
+
+	@Override
+    protected void setUp() throws Exception {
+        super.setUp();
+        tmpdir = Files.createTempDirectory(Paths.get("target"), "tmp_test_config");
+    }
+
+    @Override
+    protected void tearDown() throws Exception {
+        if (tmpdir != null) { 
+            FileUtils.deleteDirectory(tmpdir.toFile());
+        }
+        super.tearDown();
+    }
+
 	public void testSaveAndLoadXmlConfig() throws Exception
 	{
 		DhcpServerConfig config = new DhcpServerConfig();
@@ -63,9 +76,10 @@ public class TestDhcpServerConfiguration extends TestCase
 		policies.getPolicyList().add(policy);
 		config.setPolicies(policies);
 		
-		DhcpServerConfiguration.saveConfig(config, "file:src/test/resources/dhcpserver-test-config-save.xml");
+        String configResource = "file:" + tmpdir.toFile().toPath() + "/dhcpserver-test-config-save.xml";
+		DhcpServerConfiguration.saveConfig(config, configResource);
 		
-		config = DhcpServerConfiguration.loadConfig("file:src/test/resources/dhcpserver-test-config-save.xml");
+		config = DhcpServerConfiguration.loadConfig(configResource);
 		assertNotNull(config);
 		assertNotNull(config.getV6ServerIdOption());
 		assertTrue(Arrays.equals(serverId.getOpaqueData().getHexValue(), 
@@ -74,6 +88,17 @@ public class TestDhcpServerConfiguration extends TestCase
 		assertEquals(1, config.getPolicies().getPolicyList().size());
 		assertEquals("dhcp.sendRequestedOptionsOnly", config.getPolicies().getPolicyList().get(0).getName());
 		assertEquals("true", config.getPolicies().getPolicyList().get(0).getValue());
+
+		// Test loading directly via absolute and relative filesystem paths (without "file:" prefix)
+		String absFilePath = tmpdir.toFile().toPath().toAbsolutePath().toString() + "/dhcpserver-test-config-save.xml";
+		DhcpServerConfig absConfig = DhcpServerConfiguration.loadConfig(absFilePath);
+		assertNotNull(absConfig);
+		assertNotNull(absConfig.getV6ServerIdOption());
+
+		String rawFilePath = tmpdir.toFile().toPath() + "/dhcpserver-test-config-save.xml";
+		DhcpServerConfig rawConfig = DhcpServerConfiguration.loadConfig(rawFilePath);
+		assertNotNull(rawConfig);
+		assertNotNull(rawConfig.getV6ServerIdOption());
 	}
 	
 	public void testSaveAndLoadJsonConfig() throws Exception
@@ -92,9 +117,10 @@ public class TestDhcpServerConfiguration extends TestCase
 		policies.getPolicyList().add(policy);
 		config.setPolicies(policies);
 		
-		DhcpServerConfiguration.saveConfig(config, "file:src/test/resources/dhcpserver-test-config-save.json");
+        String configResource = "file:" + tmpdir.toFile().toPath() + "/dhcpserver-test-config-save.json";
+		DhcpServerConfiguration.saveConfig(config, configResource);
 		
-		config = DhcpServerConfiguration.loadConfig("file:src/test/resources/dhcpserver-test-config-save.json");
+		config = DhcpServerConfiguration.loadConfig(configResource);
 		assertNotNull(config);
 		assertNotNull(config.getV6ServerIdOption());
 		assertTrue(Arrays.equals(serverId.getOpaqueData().getHexValue(), 
@@ -121,9 +147,10 @@ public class TestDhcpServerConfiguration extends TestCase
 		policies.getPolicyList().add(policy);
 		config.setPolicies(policies);
 		
-		DhcpServerConfiguration.saveConfig(config, "file:src/test/resources/dhcpserver-test-config-save.yaml");
+        String configResource = "file:" + tmpdir.toFile().toPath() + "/dhcpserver-test-config-save.yaml";
+		DhcpServerConfiguration.saveConfig(config, configResource);
 		
-		config = DhcpServerConfiguration.loadConfig("file:src/test/resources/dhcpserver-test-config-save.yaml");
+		config = DhcpServerConfiguration.loadConfig(configResource);
 		assertNotNull(config);
 		assertNotNull(config.getV6ServerIdOption());
 		assertTrue(Arrays.equals(serverId.getOpaqueData().getHexValue(), 
@@ -142,7 +169,7 @@ public class TestDhcpServerConfiguration extends TestCase
      */
     public void testLinkMap() throws Exception
     {
-    	String configFilename = "file:src/test/resources/dhcpserver-test-link.xml";
+    	String configFilename = "classpath:dhcpserver-test-link.xml";
         DhcpServerConfiguration serverConfig = DhcpServerConfiguration.getInstance();
         serverConfig.init(configFilename);
         assertNotNull(serverConfig);
@@ -186,5 +213,53 @@ public class TestDhcpServerConfiguration extends TestCase
         // the last subnet from the head list is the one we want
         assertEquals(InetAddress.getByName("2001:DB8:3::"), 
                      subMap.lastKey().getSubnetAddress());
+    }
+    
+    public void testGlobalOptionDefs() throws Exception {
+    	String configFilename = "file:src/test/resources/dhcpserver-test-optiondefs.xml";
+        DhcpServerConfiguration serverConfig = DhcpServerConfiguration.getInstance();
+        serverConfig.init(configFilename);
+        assertNotNull(serverConfig);
+        InetSocketAddress localAddress = new InetSocketAddress(11111);
+        InetSocketAddress remoteAddress = new InetSocketAddress(22222);
+        DhcpV4Message v4RequestMsg = new DhcpV4Message(localAddress, remoteAddress);
+        Map<Integer, DhcpOption> v4map = serverConfig.effectiveV4AddrOptions(v4RequestMsg);
+        assertNotNull(v4map);
+        assertEquals(3, v4map.size());
+        DhcpOption v4SubnetMaskOption = v4map.get(1);
+        assertNotNull(v4SubnetMaskOption);
+        assertTrue(v4SubnetMaskOption instanceof DhcpV4SubnetMaskOption);
+        DhcpOption v4OtherOption184 = v4map.get(184);
+        assertNotNull(v4OtherOption184);
+        assertTrue(v4OtherOption184 instanceof GenericIpAddressOption);
+        assertEquals("1.2.3.4", ((GenericIpAddressOption)v4OtherOption184).getIpAddress());
+        DhcpOption v4OtherOption185 = v4map.get(185);
+        assertNotNull(v4OtherOption185);
+        assertTrue(v4OtherOption185 instanceof GenericIpAddressListOption);
+        List<String> option185ips = ((GenericIpAddressListOption)v4OtherOption185).getIpAddressList();
+        assertNotNull(option185ips);
+        assertEquals(2, option185ips.size());
+        assertEquals("1.1.1.1", option185ips.get(0));
+        assertEquals("2.2.2.2", option185ips.get(1));
+        
+        DhcpV6Message v6RequestMsg = new DhcpV6Message(localAddress, remoteAddress);
+        Map<Integer, DhcpOption> v6map = serverConfig.effectiveMsgOptions(v6RequestMsg);
+        assertNotNull(v6map);
+        assertEquals(3, v6map.size());
+        DhcpOption v6DnsServersOption = v6map.get(23);
+        assertNotNull(v6DnsServersOption);
+        assertTrue(v6DnsServersOption instanceof DhcpV6DnsServersOption);
+        DhcpOption v6OtherOption186 = v6map.get(186);
+        assertNotNull(v6OtherOption186);
+        assertTrue(v6OtherOption186 instanceof GenericIpAddressOption);
+        assertEquals("fd00::0006", ((GenericIpAddressOption)v6OtherOption186).getIpAddress());
+        DhcpOption v6OtherOption187 = v6map.get(187);
+        assertNotNull(v6OtherOption187);
+        assertTrue(v6OtherOption187 instanceof GenericIpAddressListOption);
+        List<String> option187ips = ((GenericIpAddressListOption)v6OtherOption187).getIpAddressList();
+        assertNotNull(option187ips);
+        assertEquals(2, option187ips.size());
+        assertEquals("fd00::0001", option187ips.get(0));
+        assertEquals("fd00::0002", option187ips.get(1));
     }
 }

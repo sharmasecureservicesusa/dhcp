@@ -1,28 +1,11 @@
 /*
- * Copyright 2009-2014 Jagornet Technologies, LLC.  All Rights Reserved.
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
  *
- * This software is the proprietary information of Jagornet Technologies, LLC. 
- * Use is subject to license terms.
- *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-/*
- *   This file JagornetDhcpServer.java is part of Jagornet DHCP.
- *
- *   Jagornet DHCP is free software: you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published by
- *   the Free Software Foundation, either version 3 of the License, or
- *   (at your option) any later version.
- *
- *   Jagornet DHCP is distributed in the hope that it will be useful,
- *   but WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *   GNU General Public License for more details.
- *
- *   You should have received a copy of the GNU General Public License
- *   along with Jagornet DHCP.  If not, see <http://www.gnu.org/licenses/>.
- *
- */
 package com.jagornet.dhcp.server;
 
 import java.io.IOException;
@@ -38,9 +21,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.Enumeration;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
-import javax.xml.bind.JAXBException;
+import jakarta.xml.bind.JAXBException;
 
 import org.apache.commons.cli.BasicParser;
 import org.apache.commons.cli.CommandLine;
@@ -58,19 +43,34 @@ import org.springframework.context.support.ClassPathXmlApplicationContext;
 import com.jagornet.dhcp.core.util.DhcpConstants;
 import com.jagornet.dhcp.server.config.DhcpServerConfigException;
 import com.jagornet.dhcp.server.config.DhcpServerConfiguration;
+import com.jagornet.dhcp.server.config.DhcpServerConfiguration.HaRole;
 import com.jagornet.dhcp.server.config.DhcpServerPolicies;
 import com.jagornet.dhcp.server.config.DhcpServerPolicies.Property;
 import com.jagornet.dhcp.server.config.xml.DhcpServerConfig;
 import com.jagornet.dhcp.server.db.DbSchemaManager;
 import com.jagornet.dhcp.server.db.IaManager;
+import com.jagornet.dhcp.server.grpc.GrpcServer;
+import com.jagornet.dhcp.server.ha.GrpcHaClient;
+import com.jagornet.dhcp.server.ha.HaBackupFSM;
+import com.jagornet.dhcp.server.ha.HaClient;
+import com.jagornet.dhcp.server.ha.HaException;
+import com.jagornet.dhcp.server.ha.HaPrimaryFSM;
+import com.jagornet.dhcp.server.ha.HaPrimaryFSM.UpdateMode;
+import com.jagornet.dhcp.server.ha.RestHaClient;
+import com.jagornet.dhcp.server.ha.HaClient.HaProtocol;
 import com.jagornet.dhcp.server.netty.NettyDhcpServer;
 import com.jagornet.dhcp.server.request.binding.BaseBindingManager;
+import com.jagornet.dhcp.server.request.binding.BindingManager;
+import com.jagornet.dhcp.server.request.binding.BindingPool;
+import com.jagornet.dhcp.server.request.binding.Range;
 import com.jagornet.dhcp.server.request.binding.V4AddrBindingManager;
 import com.jagornet.dhcp.server.request.binding.V6NaAddrBindingManager;
 import com.jagornet.dhcp.server.request.binding.V6PrefixBindingManager;
 import com.jagornet.dhcp.server.request.binding.V6TaAddrBindingManager;
 import com.jagornet.dhcp.server.rest.JerseyRestServer;
+import com.jagornet.dhcp.server.util.MtlsConfig;
 
+import io.grpc.Server;
 import io.netty.channel.Channel;
 
 /**
@@ -81,8 +81,8 @@ public class JagornetDhcpServer
     /** The log. */
     private static Logger log = LoggerFactory.getLogger(JagornetDhcpServer.class);
 
-	/** The INSTANCE. */
-	private static JagornetDhcpServer INSTANCE;
+	/** The command line args. */
+	protected String[] args;
 
     /** The command line options. */
     protected Options options;
@@ -94,6 +94,8 @@ public class JagornetDhcpServer
     protected HelpFormatter formatter;
     
     public static String JAGORNET_DHCP_SERVER = "Jagornet DHCP Server";
+    
+    public static Version version = null;
     
     /** The default config filename. */
     public static String DEFAULT_CONFIG_FILENAME = 
@@ -128,28 +130,19 @@ public class JagornetDhcpServer
     protected InetAddress httpsAddr = null;
     protected int httpsPortNumber = JerseyRestServer.HTTPS_SERVER_PORT;
     
+    /** gRPC Unicast address */
+    protected InetAddress grpcAddr = null;
+    protected int grpcPortNumber = GrpcServer.GRPC_SERVER_PORT;
+    
     protected DhcpServerConfiguration serverConfig = null;
     protected ApplicationContext context = null;
     
     protected JerseyRestServer jerseyServer = null;
-    
-    public static synchronized JagornetDhcpServer getInstance() throws Exception
-    {
-    	if (INSTANCE == null) {
-    		try {
-    			INSTANCE = new JagornetDhcpServer();
-    		}
-    		catch (Exception ex) {
-    			log.error("Failed to initialize JagornetDhcpServer", ex);
-    			throw ex;
-    		}
-    	}
-    	return INSTANCE;
-    }
-    
-    private JagornetDhcpServer() {
-    	
-    }
+	protected GrpcServer grpcServer = null;
+
+	// if configured for HA, then this server could be primary or backup
+	public static HaPrimaryFSM haPrimaryFSM;
+	public static HaBackupFSM haBackupFSM;
     
     /**
      * Instantiates the Jagornet DHCP server.
@@ -158,6 +151,12 @@ public class JagornetDhcpServer
      */
     public JagornetDhcpServer(String[] args)
     {
+    	this(args, true);
+    }
+
+    public JagornetDhcpServer(String[] args, boolean exitOnError)
+    {
+    	version = new Version();
         options = new Options();
         parser = new BasicParser();
         setupOptions();
@@ -165,8 +164,11 @@ public class JagornetDhcpServer
         if(!parseOptions(args)) {
         	System.err.println("Invalid command line options: " + Arrays.toString(args));
         	showHelp();
-            System.exit(0);
-        }        
+        	if (exitOnError) {
+        		System.exit(1);
+        	}
+        }
+        this.args = args;
     }
     
     public void showHelp() {
@@ -174,25 +176,27 @@ public class JagornetDhcpServer
         String cliName = this.getClass().getName();
 //        formatter.printHelp(cliName, options);
         PrintWriter stderr = new PrintWriter(System.err, true);	// auto-flush=true
-        formatter.printHelp(stderr, 80, cliName + " [options]", 
-        				    Version.getVersion(), options, 2, 2, null);    	
+        formatter.printHelp(stderr, 80, cliName + " -c <filename> [options]", 
+        				    version.getVersion(), options, 2, 2, null);    	
     }
     
     /**
-     * Start the DHCPv6 server.  If multicast network interfaces have
-     * been supplied on startup, then start a NetDhcpServer thread
-     * on each of those interfaces.  Start one NioDhcpServer thread
-     * which will listen on all IPv6 interfaces on the local host.
+     * Start the DHCP server with an array of command line args
      * 
      * @throws Exception the exception
      */
-    protected void start(String[] args) throws Exception
+    protected void start() throws Exception
     {
     	log.info("Starting " + JAGORNET_DHCP_SERVER);
-    	log.info(Version.getVersion());
+    	log.info(version.getVersion());
+    	log.info("jagornet.dhcp.home=" + DhcpConstants.JAGORNET_DHCP_HOME);
     	log.info("Arguments: " + Arrays.toString(args));
     	int cores = Runtime.getRuntime().availableProcessors();
     	log.info("Number of available core processors: " + cores);
+    	
+    	if (log.isTraceEnabled()) {
+			log.trace("System properties: " + System.getProperties());
+    	}
 
     	Runtime.getRuntime().addShutdownHook(new Thread() {
             public void run() {
@@ -204,7 +208,7 @@ public class JagornetDhcpServer
         serverConfig = DhcpServerConfiguration.getInstance();
         serverConfig.init(configFilename);
         
-        String schemaType = DhcpServerPolicies.globalPolicy(Property.DATABASE_SCHEMA_TYTPE);
+        String schemaType = DhcpServerPolicies.globalPolicy(Property.DATABASE_SCHEMA_TYPE);
     	int schemaVersion = DhcpServerPolicies.globalPolicyAsInt(Property.DATABASE_SCHEMA_VERSION);
         String[] appContext = getAppContextFiles(schemaType, schemaVersion);     
         log.info("Loading application context: " + Arrays.toString(appContext));
@@ -293,36 +297,149 @@ public class JagornetDhcpServer
     			v6UcastAddrs, v6McastNetIfs, v6PortNumber);
     	
     	nettyServer.start();
-    	    	
-    	if (httpsAddr != null) {
-	    	//HttpServer jerseyHttpServer = JerseyRestServer.startGrizzlyServer();
-	    	Channel jerseyHttpServer = 
-	    			JerseyRestServer.startNettyServer(httpsAddr, httpsPortNumber);
-	    	if (jerseyHttpServer == null) {
-	    		log.error("Failed to create Jersey JAX-RS Netty HTTPS Server");
-	    	}
-	    	else if (!jerseyHttpServer.isActive()) {
-	    		log.warn("Jersey JAX-RS Netty HTTPS Server is not active");
-	    	}
-	    	if (serverConfig.getHaPrimaryFSM() != null) {
-	    		serverConfig.getHaPrimaryFSM().init();
-		    	log.info("HA Primary DHCP server startup with HTTPS complete");
-	    	}
-	    	else if (serverConfig.getHaBackupFSM() != null) {
-	    		serverConfig.getHaBackupFSM().init();
-		    	log.info("HA Backup DHCP server startup with HTTPS complete");
-	    	}
-	    	else {
-	    		log.info("Standalone server startup with HTTPS complete");
-	    	}
+    	
+		HaRole haRole = serverConfig.getHaRole();
+    	if ((grpcAddr != null) || (httpsAddr != null)) {
+			
+			MtlsConfig serverMtlsConfig = MtlsConfig.getDefaultServerInstance();
+
+			if (grpcAddr != null) {
+				msg = "gRPC address: " + grpcAddr.getHostAddress();
+				System.out.println(msg);
+				log.info(msg);
+				msg = "gRPC port: " + grpcPortNumber;
+				System.out.println(msg);
+				log.info(msg);
+				GrpcServer grpcServer = new GrpcServer(grpcAddr, grpcPortNumber, serverMtlsConfig);
+				Server nettyGrpcServer = grpcServer.startNettyServer();
+				if (nettyGrpcServer == null) {
+					log.error("Failed to create Netty gRPC Server");
+				}
+				else if (nettyGrpcServer.getImmutableServices() == null) {
+					log.warn("Netty gRPC Server is not active");
+				}
+				else {
+					log.info("Netty gRPC Server started");
+				}
+
+				if (haRole == null) {
+					log.debug("No HA role defined, gRPC server is not used");
+				}
+			}
+
+			if (httpsAddr != null) {
+				msg = "HTTPS address: " + httpsAddr.getHostAddress();
+				System.out.println(msg);
+				log.info(msg);
+				msg = "HTTPS port: " + httpsPortNumber;
+				System.out.println(msg);
+				log.info(msg);
+				//HttpServer jerseyHttpServer = JerseyRestServer.startGrizzlyServer();
+				JerseyRestServer restServer = new JerseyRestServer(httpsAddr, httpsPortNumber, serverMtlsConfig);
+				Channel jerseyHttpServer = restServer.startNettyServer();
+				if (jerseyHttpServer == null) {
+					log.error("Failed to create Jersey JAX-RS Netty HTTPS Server");
+				}
+				else if (!jerseyHttpServer.isActive()) {
+					log.warn("Jersey JAX-RS Netty HTTPS Server is not active");
+				}
+				else {
+					log.info("Jersey JAX-RS Netty HTTPS Server started");
+				}
+			}
+		
+			if (haRole != null) {
+				initHighAvailability(haRole);
+			}
+			else {
+				log.info("Standalone DHCP server startup complete");		
+			}
     	}
-    	else if (serverConfig.isHA()) {
-    		throw new DhcpServerConfigException("HTTPS is required for HA configuration");
+    	else if (haRole != null) {
+    		throw new DhcpServerConfigException("HTTPS or gRPC is required for HA configuration");
     	}
     	else {
-    		log.info("Standalone server startup complete");
+    		log.info("Standalone DHCP server startup complete");
     	}
     }
+    
+    private void initHighAvailability(HaRole haRole) throws DhcpServerConfigException, HaException {
+
+		log.info("Initializing HA for Role=" + haRole);
+		String peerServer = DhcpServerPolicies.globalPolicy(Property.HA_PEER_SERVER);
+		if ((peerServer == null) || peerServer.isEmpty()) {
+			throw new DhcpServerConfigException(Property.HA_PEER_SERVER +
+					" must be defined when " + Property.HA_ROLE + " is specified");
+		}
+		String peerAddress = null;
+		try {
+			peerAddress = InetAddress.getByName(peerServer).getHostAddress();
+		}
+		catch (UnknownHostException ex) {
+			throw new DhcpServerConfigException("Uknown " + Property.HA_PEER_SERVER.key() +
+												": " + peerServer);
+		}
+		int peerPort = DhcpServerPolicies.globalPolicyAsInt(Property.HA_PEER_PORT);
+		
+		HaProtocol haProtocol = null;
+		String haProtocolPolicy = DhcpServerPolicies.globalPolicy(Property.HA_PROTOCOL);
+		try {
+			haProtocol = HaProtocol.valueOf(haProtocolPolicy.toUpperCase());
+		}
+		catch (IllegalArgumentException ex) {
+			throw new DhcpServerConfigException("Unknown " + Property.HA_PROTOCOL.key() +
+												": " + haProtocolPolicy);
+		}	
+		log.info("HA Protocol=" + haProtocol);
+			
+		MtlsConfig clientMtlsConfig = MtlsConfig.getDefaultClientInstance();
+
+		HaClient haClient = null;
+		if (haProtocol.equals(HaProtocol.REST)) {
+			String haUsername = DhcpServerPolicies.globalPolicy(Property.HA_USERNAME);
+			String haPassword = DhcpServerPolicies.globalPolicy(Property.HA_PASSWORD);
+			haClient = new RestHaClient(peerAddress, peerPort, clientMtlsConfig, haUsername, haPassword);
+		}
+		else if (haProtocol.equals(HaProtocol.GRPC)) {
+			haClient = new GrpcHaClient(peerAddress, peerPort, clientMtlsConfig);
+		}
+		else {
+			throw new IllegalStateException("No HaClient available for protocol=" + haProtocol);
+		}
+
+		try {
+			// updateMode only applies to primary HA server
+			UpdateMode updateMode = null;
+			String updateModePolicy = DhcpServerPolicies.globalPolicy(Property.HA_BINDING_UPDATE_MODE);
+			try {
+				updateMode = UpdateMode.valueOf(updateModePolicy.toUpperCase());
+			}
+			catch (IllegalArgumentException ex) {
+				throw new DhcpServerConfigException("Unknown " + Property.HA_BINDING_UPDATE_MODE.key() +
+													": " + updateModePolicy);
+			}	
+			log.info("HA Binding UpdateMode=" + updateMode);
+
+			if (haRole.equals(HaRole.PRIMARY)) {
+				boolean asyncUpdate =  updateMode.equals(UpdateMode.ASYNC);
+				haPrimaryFSM = new HaPrimaryFSM(peerAddress, peerPort, haClient, asyncUpdate);
+        		haPrimaryFSM.startFSM();
+				log.info("HA Primary DHCP server startup complete");
+			}
+			else if (haRole.equals(HaRole.BACKUP)) {
+				haBackupFSM = new HaBackupFSM(peerAddress, peerPort, haClient);
+        		haBackupFSM.startFSM();
+				log.info("HA Backup DHCP server startup complete");
+			}
+			else {
+				throw new DhcpServerConfigException("Unknown " + Property.HA_ROLE.key() + 
+													": " + haRole);
+			}
+		}
+		catch (Exception ex) {
+			throw new DhcpServerConfigException("Failed to initialize HA: ", ex);
+		}
+	}
     
     public static String[] getAppContextFiles(String schemaType, int schemaVersion) throws Exception {
 
@@ -339,6 +456,15 @@ public class JagornetDhcpServer
 		
 		log.info("Loading managers from context...");
 		
+		Map<String, List<? extends BindingPool>> bindingPoolMap = null;
+		
+		boolean reconcile = DhcpServerPolicies.globalPolicyAsBoolean(
+				Property.BINDING_MANAGER_RECONCILE_POOLS_ON_STARTUP);
+
+		if (reconcile) {
+			bindingPoolMap = new HashMap<String, List<? extends BindingPool>>();
+		}
+		
 		//TODO: Check if binding manager init method can be
 		//		done by Spring in the context.xml file?
 		//		Maybe init is here for error handling at startup?
@@ -349,6 +475,13 @@ public class JagornetDhcpServer
 			try {
 				log.info("Initializing V4 Address Binding Manager");
 				v4AddrBindingMgr.init();
+				if (reconcile) {
+					Map<String, List<? extends BindingPool>> v4AddrPoolMap =
+							((BindingManager)v4AddrBindingMgr).getBindingPoolMap();
+					if (v4AddrPoolMap != null) {
+						bindingPoolMap.putAll(v4AddrPoolMap);
+					}
+				}
 				serverConfig.setV4AddrBindingMgr(v4AddrBindingMgr);
 			}
 			catch (Exception ex) {
@@ -366,6 +499,13 @@ public class JagornetDhcpServer
 			try {
 				log.info("Initializing V6 NA Address Binding Manager");
 				v6NaAddrBindingMgr.init();
+				if (reconcile) {
+					Map<String, List<? extends BindingPool>> v6NaAddrPoolMap =
+							((BindingManager)v6NaAddrBindingMgr).getBindingPoolMap();
+					if (v6NaAddrPoolMap != null) {
+						bindingPoolMap.putAll(v6NaAddrPoolMap);
+					}
+				}
 				serverConfig.setV6NaAddrBindingMgr(v6NaAddrBindingMgr);
 			}
 			catch (Exception ex) {
@@ -383,6 +523,13 @@ public class JagornetDhcpServer
 			try {
 				log.info("Initializing V6 TA Address Binding Manager");
 				v6TaAddrBindingMgr.init();
+				if (reconcile) {
+					Map<String, List<? extends BindingPool>> v6TaAddrPoolMap =
+							((BindingManager)v6TaAddrBindingMgr).getBindingPoolMap();
+					if (v6TaAddrPoolMap != null) {
+						bindingPoolMap.putAll(v6TaAddrPoolMap);
+					}
+				}
 				serverConfig.setV6TaAddrBindingMgr(v6TaAddrBindingMgr);
 			}
 			catch (Exception ex) {
@@ -400,6 +547,13 @@ public class JagornetDhcpServer
 			try {
 				log.info("Initializing V6 Prefix Binding Manager");
 				v6PrefixBindingMgr.init();
+				if (reconcile) {
+					Map<String, List<? extends BindingPool>> v6PrefixPoolMap =
+							((BindingManager)v6NaAddrBindingMgr).getBindingPoolMap();
+					if (v6PrefixPoolMap != null) {
+						bindingPoolMap.putAll(v6PrefixPoolMap);
+					}
+				}
 				serverConfig.setV6PrefixBindingMgr(v6PrefixBindingMgr);
 			}
 			catch (Exception ex) {
@@ -430,6 +584,9 @@ public class JagornetDhcpServer
         
 		IaManager iaMgr = (IaManager) context.getBean("iaManager");		
 		if (iaMgr != null) {
+			if (reconcile) {
+				reconcilePools(iaMgr, bindingPoolMap);
+			}
 			serverConfig.setIaMgr(iaMgr);
 		}
 		else {
@@ -439,6 +596,29 @@ public class JagornetDhcpServer
 		log.info("Managers loaded.");
     }
     
+    /**
+     * Reconcile pools.  Delete any IaAddress objects not contained
+     * within the given list of BindingPools.
+     * 
+     * @param collection. the list of BindingPools
+     */
+    protected void reconcilePools(IaManager iaMgr,
+    		Map<String, List<? extends BindingPool>> bindingPoolMap)
+    {
+    	if ((bindingPoolMap != null) && !bindingPoolMap.isEmpty()) {
+    		log.info("Reconciling leases for configured pool ranges");
+    		List<Range> ranges = new ArrayList<Range>();
+    		for (List<? extends BindingPool> bpList : bindingPoolMap.values()) {
+    			for (BindingPool bp : bpList) {
+	    			Range range = new Range(bp.getStartAddress(), bp.getEndAddress());
+					ranges.add(range);
+					log.debug("Added pool range: " + range);
+    			}
+			}
+        	iaMgr.reconcileIaAddresses(ranges);
+    	}
+    }
+
 	/**
 	 * Setup command line options.
 	 */
@@ -448,7 +628,7 @@ public class JagornetDhcpServer
         Option configFileOption =
         	OptionBuilder.withLongOpt("configfile")
         	.withArgName("filename")
-        	.withDescription("Configuration file (default = " + DEFAULT_CONFIG_FILENAME + ").")
+        	.withDescription("Configuration file (required: XML, JSON, or YAML).")
         	.hasArg()
         	.create("c");
         options.addOption(configFileOption);
@@ -518,13 +698,33 @@ public class JagornetDhcpServer
         	.create("6p");
         options.addOption(portOption);
 
+        Option gAddrOption =
+        	OptionBuilder.withLongOpt("gaddr")
+        	.withArgName("address")
+        	.withDescription("gRPC address (default = all IP addresses). " +
+        			"Use this option to instruct the server to bind to a specific " +
+        			"IP address for gRPC communications. Set the value to 'none' " +
+        			"(without quotes) to disable gRPC.")
+        	.hasOptionalArgs()
+        	.create("ga");        				 
+        options.addOption(gAddrOption);
+        
+        Option gPortOption =
+        	OptionBuilder.withLongOpt("gport")
+        	.withArgName("portnum")
+        	.withDescription("gRPC Port number (default = " +
+        					GrpcServer.GRPC_SERVER_PORT + ").")
+        	.hasArg()
+        	.create("gp");
+        options.addOption(gPortOption);
+
         Option hAddrOption =
         	OptionBuilder.withLongOpt("haddr")
         	.withArgName("address")
         	.withDescription("HTTPS address (default = all IP addresses). " +
         			"Use this option to instruct the server to bind to a specific " +
         			"IP address for HTTPS communications. Set the value to 'none' " +
-        			"(without quotes) to disable HTTPS for standalone server.")
+        			"(without quotes) to disable HTTPS.")
         	.hasOptionalArgs()
         	.create("ha");        				 
         options.addOption(hAddrOption);
@@ -546,16 +746,14 @@ public class JagornetDhcpServer
         	.create("tc");
         options.addOption(testConfigFileOption);
 
-        Option listIfOption = new Option("li", "list-interfaces", false, 
-        		"Show detailed host interface list, then exit.");
-        options.addOption(listIfOption);
-
         Option versionOption = new Option("v", "version", false, 
         		"Show version information, then exit.");
         options.addOption(versionOption);
         
-        Option helpOption = new Option("?", "help", false, "Show this help page.");        
+        Option helpOption = new Option("h", "help", false, "Show this help page.");        
         options.addOption(helpOption);
+        Option qhelpOption = new Option("?", false, "Show this help page.");
+        options.addOption(qhelpOption);
     }
 
     /**
@@ -569,14 +767,38 @@ public class JagornetDhcpServer
     {
         try {
             CommandLine cmd = parser.parse(options, args);
-            if (cmd.hasOption("?")) {
+            if (cmd.hasOption("h") || cmd.hasOption("?") || cmd.hasOption("help")) {
                 showHelp();
                 System.exit(0);
             }
-            
-            if (cmd.hasOption("c")) {
-                configFilename = cmd.getOptionValue("c");
+
+            if (cmd.hasOption("v")) {
+            	System.err.println(version.getVersion());
+            	System.exit(0);
             }
+
+            if (cmd.hasOption("tc")) {
+            	try {
+            		String filename = cmd.getOptionValue("tc");
+            		System.err.println("Testing server configuration file: " + filename);
+            		DhcpServerConfig config = DhcpServerConfiguration.loadConfig(filename);
+            		if (config != null) {
+            			DhcpServerConfiguration.validateConfig(config);
+            			System.err.println("OK: " + filename + " is a valid Jagornet DHCP server configuration file.");
+            		}
+            	}
+            	catch (Exception ex) {
+            		System.err.println("ERROR: " + ex);
+            		System.exit(1);
+            	}
+            	System.exit(0);
+            }
+
+            if (!cmd.hasOption("c")) {
+            	System.err.println("Missing required option: -c (--configfile <filename>)");
+            	return false;
+            }
+            configFilename = cmd.getOptionValue("c");
             
             v4BcastNetIf = null;	// default
             if (cmd.hasOption("4b")) {
@@ -596,8 +818,14 @@ public class JagornetDhcpServer
             			if (addr.equalsIgnoreCase(NONE)) {
             				v4UcastAddrs = null;
             			}
-            			if (addr.equals("*") || addr.equalsIgnoreCase(ALL)) {
+            			else if (addr.equals("*") || addr.equalsIgnoreCase(ALL)) {
             				v4UcastAddrs = getAllIPv4Addrs();
+            			}
+            			else {
+            				v4UcastAddrs = getV4IpAddrs(addrs);
+    	            		if ((v4UcastAddrs == null) || v4UcastAddrs.isEmpty()) {
+    	            			return false;
+    	            		}
             			}
             		}
             		else {	            		
@@ -650,8 +878,14 @@ public class JagornetDhcpServer
             			if (addr.equalsIgnoreCase(NONE)) {
             				v6UcastAddrs = null;
             			}
-            			if (addr.equals("*") || addr.equalsIgnoreCase(ALL)) {
+            			else if (addr.equals("*") || addr.equalsIgnoreCase(ALL)) {
             				v6UcastAddrs = getAllIPv6Addrs();
+            			}
+            			else {
+        	        		v6UcastAddrs = getV6IpAddrs(addrs);
+        	        		if ((v6UcastAddrs == null) || v6UcastAddrs.isEmpty()) {
+        	        			return false;
+        	        		}
             			}
             		}
             		else {
@@ -697,36 +931,23 @@ public class JagornetDhcpServer
             							" Exception=" + ex);
             	}
             }
-            
-            if (cmd.hasOption("v")) {
-            	System.err.println(Version.getVersion());
-            	System.exit(0);
-            }
-            
-            if (cmd.hasOption("tc")) {
+
+            grpcAddr = DhcpConstants.ZEROADDR_V4;
+            if (cmd.hasOption("ga")) {
+            	String addr = cmd.getOptionValue("ga", ALL);
+        		grpcAddr = getGrpcAddr(addr);
+            }            
+            if (cmd.hasOption("gp")) {
+            	String p = cmd.getOptionValue("gp");
             	try {
-            		String filename = cmd.getOptionValue("tc");
-            		System.err.println("Testing server configuration file: " + filename);
-            		DhcpServerConfig config = DhcpServerConfiguration.loadConfig(filename);
-            		if (config != null) {
-            			System.err.println("OK: " + filename + " is a valid Jagornet DHCP server configuration file.");
-            		}
+            		grpcPortNumber = Integer.parseInt(p);
             	}
-            	catch (Exception ex) {
-            		System.err.println("ERROR: " + ex);
+            	catch (NumberFormatException ex) {
+            		grpcPortNumber = GrpcServer.GRPC_SERVER_PORT;
+            		System.err.println("Invalid gRPC port number: '" + p +
+            							"' using default: " + grpcPortNumber +
+            							" Exception=" + ex);
             	}
-            	System.exit(0);
-            }
-            
-            if (cmd.hasOption("li")) {
-    			Enumeration<NetworkInterface> netIfs = NetworkInterface.getNetworkInterfaces();
-    			if (netIfs != null) {
-    				while (netIfs.hasMoreElements()) {
-    					NetworkInterface ni = netIfs.nextElement();
-    					System.err.println(ni);
-    				}
-    			}
-            	System.exit(0);
             }
             
         }
@@ -1068,6 +1289,16 @@ public class JagornetDhcpServer
 	    return multipleV4Interfaces.booleanValue();
     }
 	
+	public static InetAddress getGrpcAddr(String addr) throws UnknownHostException {
+		if (addr.equalsIgnoreCase(NONE)) {
+			return null;
+		}
+		if (addr.equalsIgnoreCase(ALL)) {
+			return DhcpConstants.ZEROADDR_V4;
+		}
+		return InetAddress.getByName(addr);
+	}
+	
 	public static InetAddress getHttpsAddr(String addr) throws UnknownHostException {
 		if (addr.equalsIgnoreCase(NONE)) {
 			return null;
@@ -1091,8 +1322,9 @@ public class JagornetDhcpServer
         try {
             JagornetDhcpServer server = new JagornetDhcpServer(args);
             System.out.println("Starting " + JAGORNET_DHCP_SERVER + ": " + new Date());
-            System.out.println(Version.getVersion());
-            server.start(args);
+            System.out.println(version.getVersion());
+            System.out.println("jagornet.dhcp.home=" + DhcpConstants.JAGORNET_DHCP_HOME);
+            server.start();
         }
         catch (Exception ex) {
             System.err.println("DhcpServer ABORT!");
@@ -1145,7 +1377,6 @@ public class JagornetDhcpServer
      * Register Log4J in JMX to allow dynamic configuration
      * of server logging using JMX client (e.g. jconsole).
      */
-    @SuppressWarnings("unchecked")
     public static void registerLog4jInJmx()
     {
     	/**

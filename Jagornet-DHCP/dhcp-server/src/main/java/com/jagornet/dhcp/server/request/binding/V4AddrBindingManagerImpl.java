@@ -1,33 +1,15 @@
 /*
- * Copyright 2009-2014 Jagornet Technologies, LLC.  All Rights Reserved.
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
  *
- * This software is the proprietary information of Jagornet Technologies, LLC. 
- * Use is subject to license terms.
- *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-/*
- *   This file V4AddrBindingManagerImpl.java is part of Jagornet DHCP.
- *
- *   Jagornet DHCP is free software: you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published by
- *   the Free Software Foundation, either version 3 of the License, or
- *   (at your option) any later version.
- *
- *   Jagornet DHCP is distributed in the hope that it will be useful,
- *   but WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *   GNU General Public License for more details.
- *
- *   You should have received a copy of the GNU General Public License
- *   along with Jagornet DHCP.  If not, see <http://www.gnu.org/licenses/>.
- *
- */
 package com.jagornet.dhcp.server.request.binding;
 
 import java.net.InetAddress;
 import java.net.UnknownHostException;
-import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -38,6 +20,7 @@ import org.slf4j.LoggerFactory;
 
 import com.jagornet.dhcp.core.message.DhcpMessage;
 import com.jagornet.dhcp.core.message.DhcpV4Message;
+import com.jagornet.dhcp.core.option.base.DhcpOption;
 import com.jagornet.dhcp.core.option.v4.DhcpV4ClientFqdnOption;
 import com.jagornet.dhcp.core.option.v4.DhcpV4LeaseTimeOption;
 import com.jagornet.dhcp.core.option.v4.DhcpV4RequestedIpAddressOption;
@@ -54,7 +37,6 @@ import com.jagornet.dhcp.server.config.xml.V4AddressBinding;
 import com.jagornet.dhcp.server.config.xml.V4AddressBindingsType;
 import com.jagornet.dhcp.server.config.xml.V4AddressPool;
 import com.jagornet.dhcp.server.config.xml.V4AddressPoolsType;
-import com.jagornet.dhcp.server.db.DhcpOption;
 import com.jagornet.dhcp.server.db.IaAddress;
 import com.jagornet.dhcp.server.db.IdentityAssoc;
 import com.jagornet.dhcp.server.request.ddns.DdnsCallback;
@@ -96,7 +78,7 @@ public class V4AddrBindingManagerImpl
     protected List<? extends BindingPool> buildBindingPools(Link link) 
     		throws DhcpServerConfigException
     {
-		List<V4AddressBindingPool> bindingPools = new ArrayList<V4AddressBindingPool>();
+		List<V4AddressBindingPool> bindingPools = new ArrayList<>();
 		// Put the filtered pools first in the list of pools on this link
 		LinkFiltersType linkFiltersType = link.getLinkFilters();
 		if (linkFiltersType != null) {
@@ -140,28 +122,8 @@ public class V4AddrBindingManagerImpl
 		else {
 			log.info("PoolsType is null for Link: " + link.getName());
 		}
-
-		reconcilePools(bindingPools);
 		
 		return bindingPools;
-    }
-    
-    /**
-     * Reconcile pools.  Delete any IaAddress objects not contained
-     * within the given list of V4AddressBindingPools.
-     * 
-     * @param bindingPools the list of V4AddressBindingPools
-     */
-    protected void reconcilePools(List<V4AddressBindingPool> bindingPools)
-    {
-    	if ((bindingPools != null) && !bindingPools.isEmpty()) {
-    		List<Range> ranges = new ArrayList<Range>();
-    		for (V4AddressBindingPool bp : bindingPools) {
-    			Range range = new Range(bp.getStartAddress(), bp.getEndAddress());
-				ranges.add(range);
-			}
-        	iaMgr.reconcileIaAddresses(ranges);
-    	}
     }
     
     /**
@@ -217,7 +179,7 @@ public class V4AddrBindingManagerImpl
     protected List<? extends StaticBinding> buildStaticBindings(Link link) 
 			throws DhcpServerConfigException
 	{
-		List<V4StaticAddressBinding> staticBindings = new ArrayList<V4StaticAddressBinding>();
+		List<V4StaticAddressBinding> staticBindings = new ArrayList<>();
 		V4AddressBindingsType bindingsType = link.getV4AddrBindings();
 		if (bindingsType != null) {
 			List<V4AddressBinding> bindings = bindingsType.getBindingList();
@@ -248,43 +210,43 @@ public class V4AddrBindingManagerImpl
 	}
 
 	@Override
-	public Binding findCurrentBinding(DhcpLink clientLink, byte[] macAddr, 
+	public Binding findCurrentBinding(DhcpLink clientLink, byte[] clientId, 
 			DhcpMessage requestMsg) {
 		
-		return super.findCurrentBinding(clientLink, macAddr, IdentityAssoc.V4_TYPE, 
+		return super.findCurrentBinding(clientLink, clientId, IdentityAssoc.V4_TYPE, 
 				0, requestMsg);
 	}
 
 	@Override
-	public Binding createDiscoverBinding(DhcpLink clientLink, byte[] macAddr, 
+	public Binding createDiscoverBinding(DhcpLink clientLink, byte[] clientId, 
 			DhcpMessage requestMsg, byte state)
 	{
 		StaticBinding staticBinding = 
-			findStaticBinding(clientLink.getLink(), macAddr, IdentityAssoc.V4_TYPE, 0, requestMsg);
+			findStaticBinding(clientLink.getLink(), clientId, IdentityAssoc.V4_TYPE, 0, requestMsg);
 		
 		if (staticBinding != null) {
-			return super.createStaticBinding(clientLink, macAddr, IdentityAssoc.V4_TYPE, 
+			return super.createStaticBinding(clientLink, clientId, IdentityAssoc.V4_TYPE, 
 					0, staticBinding, requestMsg);
 		}
 		else {
-			return super.createBinding(clientLink, macAddr, IdentityAssoc.V4_TYPE, 
+			return super.createBinding(clientLink, clientId, IdentityAssoc.V4_TYPE, 
 					0, getInetAddrs(requestMsg), requestMsg, state);
 		}		
 	}
 
 	@Override
 	public Binding updateBinding(Binding binding, DhcpLink clientLink, 
-			byte[] macAddr, DhcpMessage requestMsg, byte state) {
+			byte[] clientId, DhcpMessage requestMsg, byte state) {
 
 		StaticBinding staticBinding = 
-			findStaticBinding(clientLink.getLink(), macAddr, IdentityAssoc.V4_TYPE, 0, requestMsg);
+			findStaticBinding(clientLink.getLink(), clientId, IdentityAssoc.V4_TYPE, 0, requestMsg);
 		
 		if (staticBinding != null) {
-			return super.updateStaticBinding(binding, clientLink, macAddr, IdentityAssoc.V4_TYPE, 
+			return super.updateStaticBinding(binding, clientLink, clientId, IdentityAssoc.V4_TYPE, 
 					0, staticBinding, requestMsg);
 		}
 		else {
-			return super.updateBinding(binding, clientLink, macAddr, IdentityAssoc.V4_TYPE,
+			return super.updateBinding(binding, clientLink, clientId, IdentityAssoc.V4_TYPE,
 					0, getInetAddrs(requestMsg), requestMsg, state);
 		}		
 	}
@@ -306,7 +268,7 @@ public class V4AddrBindingManagerImpl
 			try {
 				InetAddress inetAddr = 
 					InetAddress.getByName(reqIpOption.getIpAddress());
-				inetAddrs = new ArrayList<InetAddress>();
+				inetAddrs = new ArrayList<>();
 				inetAddrs.add(inetAddr);
 			}
 			catch (UnknownHostException ex) {
@@ -331,7 +293,7 @@ public class V4AddrBindingManagerImpl
 		Binding binding = new Binding(ia, clientLink);
 		Collection<? extends IaAddress> iaAddrs = ia.getIaAddresses();
 		if ((iaAddrs != null) && !iaAddrs.isEmpty()) {
-			List<V4BindingAddress> bindingAddrs = new ArrayList<V4BindingAddress>();
+			List<V4BindingAddress> bindingAddrs = new ArrayList<>();
 			for (IaAddress iaAddr : iaAddrs) {
 				if (!clientLink.getSubnet().contains(iaAddr.getIpAddress())) {
 					log.info("Ignoring off-link binding address: " + 
@@ -379,7 +341,7 @@ public class V4AddrBindingManagerImpl
 				findBindingPool(clientLink.getLink(), inetAddr, requestMsg);
 		if (bp != null) {
 			// binding loaded from DB will contain the stored options
-	    	V4BindingAddress bindingAddr = new V4BindingAddress(iaAddr, (V4AddressBindingPool)bp);
+	    	V4BindingAddress bindingAddr = new V4BindingAddress(iaAddr, bp);
 	    	// TODO: setBindingObjectTimes?  see buildBindingObject
 			// update the options with whatever may now be configured
 	    	setDhcpOptions(bindingAddr, clientLink, (DhcpV4Message)requestMsg, bp);
@@ -489,8 +451,9 @@ public class V4AddrBindingManagerImpl
 	    		if (opts != null) {
 	    			for (DhcpOption opt : opts) {
 	    				if (opt.getCode() == DhcpConstants.V4OPTION_CLIENT_FQDN) {
-	    					clientFqdnOption = new DhcpV4ClientFqdnOption();
-	    					clientFqdnOption.decode(ByteBuffer.wrap(opt.getValue()));
+//	    					clientFqdnOption = new DhcpV4ClientFqdnOption();
+//	    					clientFqdnOption.decode(ByteBuffer.wrap(opt.getValue()));
+	    					clientFqdnOption = (DhcpV4ClientFqdnOption)opt;
 	    					break;
 	    				}
 	    			}

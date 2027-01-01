@@ -3,8 +3,9 @@
 
   <parent>
     <groupId>com.jagornet</groupId>
-    <artifactId>jagornet-dhcp-all</artifactId>
-    <version>${jagornet.dhcp.version}</version>
+    <artifactId>jagornet-dhcp</artifactId>
+    <!-- See parent pom for revision -->
+    <version>${revision}</version>
   </parent>
 
   <artifactId>jagornet-dhcp-core</artifactId>
@@ -18,9 +19,33 @@
         <version>3.2.0</version>
         <executions>
           <execution>
+            <phase>process-test-classes</phase>
             <goals>
               <goal>test-jar</goal>
             </goals>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>com.google.cloud.tools</groupId>
+        <artifactId>jib-maven-plugin</artifactId>
+        <configuration>
+          <!-- we don't want jib to execute on this module -->
+          <skip>true</skip>
+        </configuration>
+      </plugin>
+      <!-- we want this library to be built reproducibly -->
+      <plugin>
+        <groupId>io.github.zlika</groupId>
+        <artifactId>reproducible-build-maven-plugin</artifactId>
+        <version>0.11</version>
+        <executions>
+          <execution>
+            <id>run-when-packaged</id>
+            <goals>
+              <goal>strip-jar</goal>
+            </goals>
+            <phase>package</phase>
           </execution>
         </executions>
       </plugin>

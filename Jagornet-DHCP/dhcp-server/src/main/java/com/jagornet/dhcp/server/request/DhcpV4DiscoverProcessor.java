@@ -1,28 +1,11 @@
 /*
- * Copyright 2009-2014 Jagornet Technologies, LLC.  All Rights Reserved.
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
  *
- * This software is the proprietary information of Jagornet Technologies, LLC. 
- * Use is subject to license terms.
- *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-/*
- *   This file DhcpV4DiscoverProcessor.java is part of Jagornet DHCP.
- *
- *   Jagornet DHCP is free software: you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published by
- *   the Free Software Foundation, either version 3 of the License, or
- *   (at your option) any later version.
- *
- *   Jagornet DHCP is distributed in the hope that it will be useful,
- *   but WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *   GNU General Public License for more details.
- *
- *   You should have received a copy of the GNU General Public License
- *   along with Jagornet DHCP.  If not, see <http://www.gnu.org/licenses/>.
- *
- */
 package com.jagornet.dhcp.server.request;
 
 import java.net.InetAddress;
@@ -100,21 +83,22 @@ public class DhcpV4DiscoverProcessor extends BaseDhcpV4Processor
 		boolean sendReply = true;
 		boolean rapidCommit = isRapidCommit(requestMsg, clientLink.getLink());
 		byte state = rapidCommit ? IaAddress.LEASED : IaAddress.OFFERED;
-		byte chAddr[] = requestMsg.getChAddr();
+		byte[] clientId = requestMsg.getClientId();
 		
 		V4AddrBindingManager bindingMgr = dhcpServerConfig.getV4AddrBindingMgr();
 		if (bindingMgr != null) {
-			log.info("Processing Discover from: chAddr=" + Util.toHexString(chAddr));
+			log.info("Processing Discover from: " + 
+					 "clientId=" + Util.toHexString(clientId));
 			Binding binding = bindingMgr.findCurrentBinding(clientLink, 
-					chAddr, requestMsg);
+					clientId, requestMsg);
 			if (binding == null) {
 				// no current binding for this MAC, create a new one
 				binding = bindingMgr.createDiscoverBinding(clientLink, 
-						chAddr, requestMsg, state);
+						clientId, requestMsg, state);
 			}
 			else {
 				binding = bindingMgr.updateBinding(binding, clientLink, 
-						chAddr, requestMsg, state);
+						clientId, requestMsg, state);
 			}
 			if (binding != null) {
 				// have a good binding, put it in the reply with options
@@ -122,8 +106,8 @@ public class DhcpV4DiscoverProcessor extends BaseDhcpV4Processor
 				bindings.add(binding);
 			}
 			else {
-				log.error("Failed to create binding for Discover from: " +
-						Util.toHexString(chAddr));
+				log.error("Failed to create binding for Discover for: " +
+						"clientId=" + Util.toHexString(clientId));
 				sendReply = false;
 			}
 		}

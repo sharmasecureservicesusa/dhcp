@@ -1,31 +1,15 @@
 /*
- * Copyright 2009-2014 Jagornet Technologies, LLC.  All Rights Reserved.
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
  *
- * This software is the proprietary information of Jagornet Technologies, LLC. 
- * Use is subject to license terms.
- *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-/*
- *   This file JdbcLeaseManager.java is part of Jagornet DHCP.
- *
- *   Jagornet DHCP is free software: you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published by
- *   the Free Software Foundation, either version 3 of the License, or
- *   (at your option) any later version.
- *
- *   Jagornet DHCP is distributed in the hope that it will be useful,
- *   but WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *   GNU General Public License for more details.
- *
- *   You should have received a copy of the GNU General Public License
- *   along with Jagornet DHCP.  If not, see <http://www.gnu.org/licenses/>.
- *
- */
 package com.jagornet.dhcp.server.db;
 
 import java.io.IOException;
+import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.sql.PreparedStatement;
@@ -36,6 +20,7 @@ import java.util.Collection;
 import java.util.Date;
 import java.util.Iterator;
 import java.util.List;
+import java.util.stream.Stream;
 
 import javax.sql.DataSource;
 
@@ -48,6 +33,7 @@ import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.RowMapper;
 
+import com.jagornet.dhcp.core.option.base.DhcpOption;
 import com.jagornet.dhcp.core.util.Util;
 import com.jagornet.dhcp.server.config.DhcpServerPolicies;
 import com.jagornet.dhcp.server.config.DhcpServerPolicies.Property;
@@ -66,8 +52,8 @@ public class JdbcLeaseManager extends LeaseManager
 	protected DataSource dataSource;
 	protected JdbcTemplate jdbcTemplate;
 	
-	protected static String LIMIT_ONE_CLAUSE = 
-			DhcpServerPolicies.globalPolicy(Property.DATABASE_SCHEMA_TYTPE).equals("jdbc-derby") ?
+	protected static final String LIMIT_ONE_CLAUSE = 
+			DhcpServerPolicies.globalPolicy(Property.DATABASE_SCHEMA_TYPE).toLowerCase().contains("derby") ?
 					" fetch first 1 rows only" : " limit 1";
 	
 	public DataSource getDataSource() {
@@ -87,13 +73,9 @@ public class JdbcLeaseManager extends LeaseManager
 	// Spring bean init-method
 	public void init() throws Exception {
 		super.init();
-        String schemaType = DhcpServerPolicies.globalPolicy(Property.DATABASE_SCHEMA_TYTPE);
-        if (schemaType.toLowerCase().contains("derby")) {
-			DbSchemaManager.validateSchema(dataSource, DbSchemaManager.SCHEMA_DERBY_V2_FILENAME, 2);
-        }
-        else {
-        	DbSchemaManager.validateSchema(dataSource, DbSchemaManager.SCHEMA_V2_FILENAME, 2);
-        }
+        String schemaType = DhcpServerPolicies.globalPolicy(Property.DATABASE_SCHEMA_TYPE);
+        String schemaFilename = DbSchemaManager.getSchemaV2Filename(schemaType);
+        DbSchemaManager.validateSchema(dataSource, schemaFilename, 2);
 	}
 	
 	/**
@@ -144,9 +126,12 @@ public class JdbcLeaseManager extends LeaseManager
 				else {
 					ps.setNull(i++, java.sql.Types.TIMESTAMP);
 				}
-				ps.setBytes(i++, encodeOptions(lease.getDhcpOptions()));
-				ps.setBytes(i++, encodeOptions(lease.getIaDhcpOptions()));
-				ps.setBytes(i++, encodeOptions(lease.getIaAddrDhcpOptions()));
+				ps.setBytes(i++, encodeOptions(lease.getDhcpOptions(),
+							(lease.getIatype() == IdentityAssoc.V4_TYPE)));
+				ps.setBytes(i++, encodeOptions(lease.getIaDhcpOptions(),
+							(lease.getIatype() == IdentityAssoc.V4_TYPE)));
+				ps.setBytes(i++, encodeOptions(lease.getIaAddrDhcpOptions(),
+							(lease.getIatype() == IdentityAssoc.V4_TYPE)));
 			}
 		});
 		log.debug("Inserted " + cnt + " dhcplease objects");
@@ -201,9 +186,12 @@ public class JdbcLeaseManager extends LeaseManager
 				else {
 					ps.setNull(i++, java.sql.Types.TIMESTAMP);
 				}
-				ps.setBytes(i++, encodeOptions(lease.getDhcpOptions()));
-				ps.setBytes(i++, encodeOptions(lease.getIaDhcpOptions()));
-				ps.setBytes(i++, encodeOptions(lease.getIaAddrDhcpOptions()));
+				ps.setBytes(i++, encodeOptions(lease.getDhcpOptions(),
+							(lease.getIatype() == IdentityAssoc.V4_TYPE)));
+				ps.setBytes(i++, encodeOptions(lease.getIaDhcpOptions(),
+							(lease.getIatype() == IdentityAssoc.V4_TYPE)));
+				ps.setBytes(i++, encodeOptions(lease.getIaAddrDhcpOptions(),
+							(lease.getIatype() == IdentityAssoc.V4_TYPE)));
 				ps.setBytes(i++, lease.getIpAddress().getAddress());
 			}
 		});
@@ -244,7 +232,8 @@ public class JdbcLeaseManager extends LeaseManager
 			@Override
 			public void setValues(PreparedStatement ps)
 					throws SQLException {
-				ps.setBytes(1, encodeOptions(iaOptions));
+				ps.setBytes(1, encodeOptions(iaOptions,
+							inetAddr instanceof Inet4Address));
 				ps.setBytes(2, inetAddr.getAddress());
 			}
 		});
@@ -265,7 +254,8 @@ public class JdbcLeaseManager extends LeaseManager
 			@Override
 			public void setValues(PreparedStatement ps)
 					throws SQLException {
-				ps.setBytes(1, encodeOptions(ipAddrOptions));
+				ps.setBytes(1, encodeOptions(ipAddrOptions,
+							inetAddr instanceof Inet4Address));
 				ps.setBytes(2, inetAddr.getAddress());
 			}
 		});
@@ -318,7 +308,7 @@ public class JdbcLeaseManager extends LeaseManager
             		}
             	},
                 new DhcpLeaseRowMapper());
-        if ((leases != null) && (leases.size() > 0)) {
+        if ((leases != null) && (!leases.isEmpty())) {
         	if (leases.size() == 1) {
         		return leases.get(0);
         	}
@@ -335,14 +325,16 @@ public class JdbcLeaseManager extends LeaseManager
 	@Override
 	public int updateIpAddress(final InetAddress inetAddr, 
 							   final byte state, final byte haPeerState, final short prefixlen,
-							   final Date start, final Date preferred, final Date valid) {
+							   final Date start, final Date preferred, final Date valid,
+							   Collection<DhcpOption> ipAddrOptions) {
 		int cnt = getJdbcTemplate().update("update dhcplease" +
 				" set state = ?," +
 				" hapeerstate = ?," +
 				((prefixlen > 0) ? " prefixlen = ?," : "") + 
 				" starttime = ?," +
 				" preferredendtime = ?," +
-				" validendtime = ?" +
+				" validendtime = ?," +
+				" ipaddr_options = ?" +
 				" where ipaddress = ?",
 				new PreparedStatementSetter() {
 			@Override
@@ -374,6 +366,8 @@ public class JdbcLeaseManager extends LeaseManager
 				else {
 					ps.setNull(i++, java.sql.Types.TIMESTAMP);
 				}
+				ps.setBytes(i++, encodeOptions(ipAddrOptions,
+							inetAddr instanceof Inet4Address));
 				ps.setBytes(i++, inetAddr.getAddress());
 			}
 		});
@@ -525,6 +519,42 @@ public class JdbcLeaseManager extends LeaseManager
                 	}
                 });
 	}
+
+	public Stream<DhcpLease> findExistingLeases(final InetAddress startAddr, 
+												final InetAddress endAddr) {
+
+		return getJdbcTemplate().queryForStream(
+			"select * from dhcplease" +
+			" where ipaddress >= ? and ipaddress <= ?" +
+			" order by ipaddress", 
+			new PreparedStatementSetter() {
+				@Override
+				public void setValues(PreparedStatement ps) throws SQLException {
+					ps.setBytes(1, startAddr.getAddress());
+					ps.setBytes(2, endAddr.getAddress());
+				}                	
+			},
+			new DhcpLeaseRowMapper()
+		);
+	}
+
+	public Stream<DhcpLease> findUnsyncedLeases(final Inet4Address startAddr,
+												final Inet4Address endAddr) {
+		return getJdbcTemplate().queryForStream(
+			"select * from dhcplease" +
+			" where hapeerstate = " + IaAddress.UNKNOWN +
+			" and ipaddress >= ? and ipaddress <= ?" +
+			" order by ipaddress", 
+			new PreparedStatementSetter() {
+				@Override
+				public void setValues(PreparedStatement ps) throws SQLException {
+					ps.setBytes(1, startAddr.getAddress());
+					ps.setBytes(2, endAddr.getAddress());
+				}                	
+			},
+			new DhcpLeaseRowMapper()
+		);
+	}
 	
 	@Override
 	public int setAllLeasesUnsynced() {
@@ -553,6 +583,7 @@ public class JdbcLeaseManager extends LeaseManager
 					}                	
                 },
                 new DhcpLeaseRowMapper());
+		log.debug("Found " + leases.size() + " unused dhcplease objects");
 		return leases;
 	}
 
@@ -599,7 +630,7 @@ public class JdbcLeaseManager extends LeaseManager
 					}                	
                 },
                 new DhcpLeaseRowMapper());
-		if ((leases != null) && leases.size() > 0) {
+		if ((leases != null) && !leases.isEmpty()) {
 			return leases.get(0);
 		}
 		// no "available" leases, now see if any offers have expired
@@ -623,7 +654,7 @@ public class JdbcLeaseManager extends LeaseManager
 					}                	
                 },
                 new DhcpLeaseRowMapper());
-		if ((leases != null) && leases.size() > 0) {
+		if ((leases != null) && !leases.isEmpty()) {
 			return leases.get(0);
 		}
 		return null;		
@@ -649,7 +680,8 @@ public class JdbcLeaseManager extends LeaseManager
 	
 	@Override
 	public void reconcileLeases(final List<Range> ranges) {
-		List<byte[]> args = new ArrayList<byte[]>();
+		// TODO: what if the query string is huge?
+		List<byte[]> args = new ArrayList<>();
 		StringBuilder query = new StringBuilder();
 		query.append("delete from dhcplease where ipaddress");
 		Iterator<Range> rangeIter = ranges.iterator();
@@ -661,7 +693,9 @@ public class JdbcLeaseManager extends LeaseManager
 			if (rangeIter.hasNext())
 				query.append(" and ipaddress");
 		}
-		getJdbcTemplate().update(query.toString(), args.toArray());
+		int cnt = getJdbcTemplate().update(query.toString(), args.toArray());
+		log.info("Deleted " + cnt + " dhcplease objects by reconciling on configured pool ranges");		
+		
 	}
 
     /**
@@ -708,9 +742,15 @@ public class JdbcLeaseManager extends LeaseManager
 			lease.setStartTime(rs.getTimestamp("starttime", Util.GMT_CALENDAR));
 			lease.setPreferredEndTime(rs.getTimestamp("preferredendtime", Util.GMT_CALENDAR));
 			lease.setValidEndTime(rs.getTimestamp("validendtime", Util.GMT_CALENDAR));
-			lease.setDhcpOptions(decodeOptions(rs.getBytes("options")));
-			lease.setIaDhcpOptions(decodeOptions(rs.getBytes("ia_options")));
-			lease.setIaAddrDhcpOptions(decodeOptions(rs.getBytes("ipaddr_options")));
+			lease.setDhcpOptions(
+					decodeOptions("options", rs.getBytes("options"), 
+								(lease.getIatype() == IdentityAssoc.V4_TYPE)));
+			lease.setIaDhcpOptions(
+					decodeOptions("ia_options", rs.getBytes("ia_options"), 
+								(lease.getIatype() == IdentityAssoc.V4_TYPE)));
+			lease.setIaAddrDhcpOptions(
+					decodeOptions("ipaddr_options", rs.getBytes("ipaddr_options"), 
+								(lease.getIatype() == IdentityAssoc.V4_TYPE)));
             return lease;
 		};
     }

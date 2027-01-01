@@ -1,28 +1,11 @@
 /*
- * Copyright 2009-2014 Jagornet Technologies, LLC.  All Rights Reserved.
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
  *
- * This software is the proprietary information of Jagornet Technologies, LLC. 
- * Use is subject to license terms.
- *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-/*
- *   This file IaAddress.java is part of Jagornet DHCP.
- *
- *   Jagornet DHCP is free software: you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published by
- *   the Free Software Foundation, either version 3 of the License, or
- *   (at your option) any later version.
- *
- *   Jagornet DHCP is distributed in the hope that it will be useful,
- *   but WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *   GNU General Public License for more details.
- *
- *   You should have received a copy of the GNU General Public License
- *   along with Jagornet DHCP.  If not, see <http://www.gnu.org/licenses/>.
- *
- */
 package com.jagornet.dhcp.server.db;
 
 import java.net.InetAddress;
@@ -30,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
 
+import com.jagornet.dhcp.core.option.base.DhcpOption;
 import com.jagornet.dhcp.core.util.Util;
 
 /**
@@ -41,14 +25,6 @@ import com.jagornet.dhcp.core.util.Util;
 public class IaAddress
 {
 	// states
-	/*
-	public static final byte ADVERTISED = 1;
-	public static final byte COMMITTED = 2;
-	public static final byte EXPIRED = 3;
-	public static final byte RELEASED = 4;
-	public static final byte DECLINED = 5;
-	public static final byte STATIC = 6;
-	*/
 	public static final byte UNKNOWN = -1;
 	public static final byte AVAILABLE = 0;
 	public static final byte RESERVED = 1;
@@ -227,7 +203,7 @@ public class IaAddress
 	public void setDhcpOption(DhcpOption newOption)
 	{
 		if (dhcpOptions == null) {
-			dhcpOptions = new ArrayList<DhcpOption>();
+			dhcpOptions = new ArrayList<>();
 		}
 		// first remove the option, if it exists
 		for (DhcpOption dhcpOption : dhcpOptions) {
@@ -397,26 +373,6 @@ public class IaAddress
 	{
 		String s = null;
 		switch (state) {
-		/*
-			case ADVERTISED:
-				s = "Advertised";
-				break;
-			case COMMITTED:
-				s = "Committed";
-				break;
-			case EXPIRED:
-				s = "Expired";
-				break;
-			case RELEASED:
-				s = "Released";
-				break;
-			case DECLINED:
-				s = "Declined";
-				break;
-			case STATIC:
-				s = "Static";
-				break;
-		*/
 		case AVAILABLE:
 			s = "Available";
 			break;

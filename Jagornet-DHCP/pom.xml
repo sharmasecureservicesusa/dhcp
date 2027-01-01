@@ -4,26 +4,40 @@
 
   <organization>
     <name>Jagornet Technologies, LLC</name>
-    <url>http://www.jagornet.com</url>
+    <url>https://www.jagornet.com</url>
   </organization>
 
+  <licenses>
+    <license>
+      <name>Mozilla Public License 2.0</name>
+      <url>https://www.mozilla.org/MPL/2.0/</url>
+      <distribution>repo</distribution>
+    </license>
+  </licenses>
+
   <groupId>com.jagornet</groupId>
-  <artifactId>jagornet-dhcp-all</artifactId>
+  <artifactId>jagornet-dhcp</artifactId>
   <packaging>pom</packaging>
 
   <properties>
     <!-- Jagornet DHCP version for all modules -->
-  	<jagornet.dhcp.version>3.0.3</jagornet.dhcp.version>
-    <maven.compiler.source>1.8</maven.compiler.source>
-    <maven.compiler.target>1.8</maven.compiler.target>
+    <!-- 
+    See this link for 'revision': https://maven.apache.org/maven-ci-friendly.html
+    which necessitates flatten-maven-plugin in module builds in order to remove
+    and replace the installed or deployed module
+     -->
+  	<revision>5.0.0</revision>
+    <maven.compiler.source>21</maven.compiler.source>
+    <maven.compiler.target>21</maven.compiler.target>
+    <maven.compiler.release>21</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-  	<slf4j.version>1.7.23</slf4j.version>
-  	<log4j.version>2.13.3</log4j.version>
-  	<junit.version>4.13.1</junit.version>
+  	<slf4j.version>1.7.36</slf4j.version>
+  	<log4j.version>2.26.1</log4j.version>
+  	<junit.version>4.13.2</junit.version>
   </properties>
 
-  <name>jagornet-dhcp-all</name>
-  <version>${jagornet.dhcp.version}</version>
+  <name>jagornet-dhcp</name>
+  <version>${revision}</version>
 
   <modules>
   	<module>dhcp-core</module>
@@ -64,4 +78,46 @@
     </dependency>
   </dependencies>
   
+  <build>
+	  <!-- This is needed when adding new plugins, but should be 
+	  	   removed afterwards, otherwise XJC doesn't run?
+	  	   -->
+	<pluginManagement> 
+	  <plugins>
+	    <plugin>
+	      <groupId>org.codehaus.mojo</groupId>
+	      <artifactId>flatten-maven-plugin</artifactId>
+	      <version>1.1.0</version>
+	      <configuration>
+	        <updatePomFile>true</updatePomFile>
+	        <flattenMode>resolveCiFriendliesOnly</flattenMode>
+	      </configuration>
+	      <executions>
+	        <execution>
+	          <id>flatten</id>
+	          <phase>process-resources</phase>
+	          <goals>
+	            <goal>flatten</goal>
+	          </goals>
+	        </execution>
+	        <execution>
+	          <id>flatten.clean</id>
+	          <phase>clean</phase>
+	          <goals>
+	            <goal>clean</goal>
+	          </goals>
+	        </execution>
+	      </executions>
+	    </plugin>
+	  </plugins>
+	</pluginManagement>
+	<plugins>
+	        <plugin>
+	          <groupId>com.google.cloud.tools</groupId>
+	          <artifactId>jib-maven-plugin</artifactId>
+	          <version>3.4.5</version>
+	        </plugin>
+	</plugins>
+  </build>
+    
 </project>

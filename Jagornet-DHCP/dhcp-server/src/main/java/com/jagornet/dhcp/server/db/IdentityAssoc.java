@@ -1,33 +1,17 @@
 /*
- * Copyright 2009-2014 Jagornet Technologies, LLC.  All Rights Reserved.
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
  *
- * This software is the proprietary information of Jagornet Technologies, LLC. 
- * Use is subject to license terms.
- *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-/*
- *   This file IdentityAssoc.java is part of Jagornet DHCP.
- *
- *   Jagornet DHCP is free software: you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published by
- *   the Free Software Foundation, either version 3 of the License, or
- *   (at your option) any later version.
- *
- *   Jagornet DHCP is distributed in the hope that it will be useful,
- *   but WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *   GNU General Public License for more details.
- *
- *   You should have received a copy of the GNU General Public License
- *   along with Jagornet DHCP.  If not, see <http://www.gnu.org/licenses/>.
- *
- */
 package com.jagornet.dhcp.server.db;
 
 import java.util.Arrays;
 import java.util.Collection;
 
+import com.jagornet.dhcp.core.option.base.DhcpOption;
 import com.jagornet.dhcp.core.util.Util;
 
 /**
@@ -240,9 +224,7 @@ public class IdentityAssoc
 				return false;
 		} else if (!id.equals(other.id))
 			return false;
-		if (state != other.state)
-			return false;
-		return true;
+		return state == other.state;
 	}
 	
 	/* (non-Javadoc)
@@ -277,24 +259,24 @@ public class IdentityAssoc
 		return sb.toString();
 	}
 	
-	public static String keyToString(byte[] _duid, byte _iatype, long _iaid)
+	public static String keyToString(byte[] duid, byte iatype, long iaid)
 	{
 		StringBuilder sb = new StringBuilder();
 		sb.append("IA: duid=");
-		sb.append(Util.toHexString(_duid));
+		sb.append(Util.toHexString(duid));
 		sb.append(" iatype=");
-		sb.append(_iatype);
+		sb.append(iatype);
 		sb.append('(');
-		sb.append(iaTypeToString(_iatype));
+		sb.append(iaTypeToString(iatype));
 		sb.append(')');
 		sb.append(" iaid=");
-		sb.append(_iaid);
+		sb.append(iaid);
 		return sb.toString();
 	}
 	
-	public static String iaTypeToString(byte _iatype) {
+	public static String iaTypeToString(byte iatype) {
 		String s = null;
-		switch (_iatype) {
+		switch (iatype) {
 			case V4_TYPE:
 				s = "V4";
 				break;

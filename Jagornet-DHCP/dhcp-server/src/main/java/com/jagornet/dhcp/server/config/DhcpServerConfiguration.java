@@ -1,30 +1,17 @@
 /*
- * Copyright 2009-2014 Jagornet Technologies, LLC.  All Rights Reserved.
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
  *
- * This software is the proprietary information of Jagornet Technologies, LLC. 
- * Use is subject to license terms.
- *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-/*
- *   This file DhcpServerConfiguration.java is part of Jagornet DHCP.
- *
- *   Jagornet DHCP is free software: you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published by
- *   the Free Software Foundation, either version 3 of the License, or
- *   (at your option) any later version.
- *
- *   Jagornet DHCP is distributed in the hope that it will be useful,
- *   but WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *   GNU General Public License for more details.
- *
- *   You should have received a copy of the GNU General Public License
- *   along with Jagornet DHCP.  If not, see <http://www.gnu.org/licenses/>.
- *
- */
 package com.jagornet.dhcp.server.config;
 
+import java.beans.Introspector;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -35,42 +22,34 @@ import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.net.SocketException;
 import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.SortedMap;
 import java.util.TreeMap;
 
-import javax.xml.bind.DatatypeConverter;
-import javax.xml.bind.JAXBContext;
-import javax.xml.bind.JAXBException;
-import javax.xml.bind.Marshaller;
-import javax.xml.bind.Unmarshaller;
-import javax.xml.bind.helpers.DefaultValidationEventHandler;
+import jakarta.xml.bind.JAXBContext;
+import jakarta.xml.bind.JAXBElement;
+import jakarta.xml.bind.JAXBException;
+import jakarta.xml.bind.Marshaller;
+import jakarta.xml.bind.Unmarshaller;
+import jakarta.xml.bind.helpers.DefaultValidationEventHandler;
+import javax.xml.stream.XMLEventReader;
+import javax.xml.stream.XMLInputFactory;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.DefaultResourceLoader;
+import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.ResourceLoader;
 
-import com.fasterxml.jackson.annotation.JsonInclude.Include;
-import com.fasterxml.jackson.core.JsonFactory;
-import com.fasterxml.jackson.core.JsonGenerator;
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.ObjectCodec;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.AnnotationIntrospector;
-import com.fasterxml.jackson.databind.DeserializationContext;
-import com.fasterxml.jackson.databind.JsonDeserializer;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.JsonSerializer;
+import com.fasterxml.jackson.core.JsonGenerationException;
+import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.databind.SerializerProvider;
-import com.fasterxml.jackson.databind.module.SimpleModule;
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
-import com.fasterxml.jackson.module.jaxb.JaxbAnnotationIntrospector;
 import com.jagornet.dhcp.core.message.DhcpMessage;
 import com.jagornet.dhcp.core.message.DhcpV4Message;
 import com.jagornet.dhcp.core.message.DhcpV6Message;
@@ -97,6 +76,7 @@ import com.jagornet.dhcp.core.option.v6.DhcpV6VendorClassOption;
 import com.jagornet.dhcp.core.util.DhcpConstants;
 import com.jagornet.dhcp.core.util.Subnet;
 import com.jagornet.dhcp.core.util.Util;
+import com.jagornet.dhcp.server.JagornetDhcpServer;
 import com.jagornet.dhcp.server.config.DhcpServerPolicies.Property;
 import com.jagornet.dhcp.server.config.xml.ClientClassExpression;
 import com.jagornet.dhcp.server.config.xml.DhcpServerConfig;
@@ -121,6 +101,8 @@ import com.jagornet.dhcp.server.config.xml.PoliciesType;
 import com.jagornet.dhcp.server.config.xml.Policy;
 import com.jagornet.dhcp.server.config.xml.StringOptionType;
 import com.jagornet.dhcp.server.config.xml.UnsignedByteListOptionType;
+import com.jagornet.dhcp.server.config.xml.V4DomainNameOption;
+import com.jagornet.dhcp.server.config.xml.V6DomainSearchListOption;
 import com.jagornet.dhcp.server.config.xml.UnsignedByteOptionType;
 import com.jagornet.dhcp.server.config.xml.UnsignedIntOptionType;
 import com.jagornet.dhcp.server.config.xml.UnsignedShortListOptionType;
@@ -143,13 +125,12 @@ import com.jagornet.dhcp.server.config.xml.V6ServerIdOption;
 import com.jagornet.dhcp.server.config.xml.V6UserClassOption;
 import com.jagornet.dhcp.server.config.xml.V6VendorClassOption;
 import com.jagornet.dhcp.server.db.IaManager;
-import com.jagornet.dhcp.server.ha.HaBackupFSM;
-import com.jagornet.dhcp.server.ha.HaPrimaryFSM;
 import com.jagornet.dhcp.server.request.binding.Range;
 import com.jagornet.dhcp.server.request.binding.V4AddrBindingManager;
 import com.jagornet.dhcp.server.request.binding.V6NaAddrBindingManager;
 import com.jagornet.dhcp.server.request.binding.V6PrefixBindingManager;
 import com.jagornet.dhcp.server.request.binding.V6TaAddrBindingManager;
+import com.jagornet.dhcp.server.rest.api.JacksonObjectMapper;
 
 /**
  * Title: DhcpServerConfiguration
@@ -165,8 +146,14 @@ public class DhcpServerConfiguration
 
 	/** The INSTANCE. */
 	private static DhcpServerConfiguration INSTANCE;
+
+	private static String serverConfigFilename;
+    
+    private static JacksonObjectMapper jacksonMapper = new JacksonObjectMapper();
 	
-	public static enum ConfigSyntax { XML, JSON, YAML }
+	public enum ConfigSyntax { XML, JSON, YAML }
+	
+	private DhcpServerConfig jaxbServerConfig;
     
 	private DhcpV6ServerIdOption dhcpV6ServerIdOption;
 	private DhcpV4ServerIdOption dhcpV4ServerIdOption;
@@ -183,8 +170,10 @@ public class DhcpServerConfiguration
     private DhcpV4ConfigOptions globalV4ConfigOptions;
     
     private FiltersType globalFilters;
+    private DhcpV4MacFilter dhcpV4MacFilter;
+    private DhcpV6DuidFilter dhcpV6DuidFilter;
     
-    private SortedMap<Subnet, DhcpLink> linkMap;
+    private SortedMap<Subnet, DhcpLink> dhcpLinkMap;
     
     private V6NaAddrBindingManager v6NaAddrBindingMgr;
     private V6TaAddrBindingManager v6TaAddrBindingMgr;
@@ -192,9 +181,8 @@ public class DhcpServerConfiguration
     private V4AddrBindingManager v4AddrBindingMgr;
     private IaManager iaMgr;
 
-	public static enum HaRole { PRIMARY, BACKUP };
-    private HaPrimaryFSM haPrimaryFSM;
-    private HaBackupFSM haBackupFSM;
+	public enum HaRole { PRIMARY, BACKUP }
+	private HaRole haRole;
     
     /**
      * Gets the single instance of DhcpServerConfiguration.
@@ -216,60 +204,189 @@ public class DhcpServerConfiguration
      */
     private DhcpServerConfiguration()
     {
-    	// empty constructor
-    }
+
+	}
     
     public void init(String configFilename) throws DhcpServerConfigException, JAXBException, IOException
     {
-    	DhcpServerConfig xmlServerConfig = loadConfig(configFilename);
-    	if (xmlServerConfig != null) {
-    		boolean needWrite = false;
-        	
-        	V4ServerIdOption v4ServerId = xmlServerConfig.getV4ServerIdOption();
-        	if ((v4ServerId == null) ||
-        		(v4ServerId.getIpAddress() == null)) {
-        		v4ServerId = generateV4ServerId();
-        		xmlServerConfig.setV4ServerIdOption(v4ServerId);
-        		needWrite = true;
+    	jaxbServerConfig = loadConfig(configFilename);
+    	if (jaxbServerConfig != null) {
+        	if (init(jaxbServerConfig)) {
+        		saveConfig(jaxbServerConfig, configFilename);
         	}
-        	dhcpV4ServerIdOption = new DhcpV4ServerIdOption(v4ServerId.getIpAddress());
-
-        	V6ServerIdOption v6ServerId = xmlServerConfig.getV6ServerIdOption();
-        	if ((v6ServerId == null) ||
-        		(v6ServerId.getOpaqueData() == null)) {
-        		v6ServerId = generateV6ServerId();
-        		xmlServerConfig.setV6ServerIdOption(v6ServerId);
-        		needWrite = true;
-        	}
-        	BaseOpaqueData baseOpaqueData = 
-        			OpaqueDataUtil.toBaseOpaqueData(v6ServerId.getOpaqueData());
-        	dhcpV6ServerIdOption = new DhcpV6ServerIdOption(baseOpaqueData);
-        	
-        	globalPolicies = xmlServerConfig.getPolicies();
-	    	globalV6MsgConfigOptions = new DhcpV6ConfigOptions(xmlServerConfig.getV6MsgConfigOptions());
-	    	globalV6IaNaConfigOptions = new DhcpV6ConfigOptions(xmlServerConfig.getV6IaNaConfigOptions());
-	    	globalV6NaAddrConfigOptions = new DhcpV6ConfigOptions(xmlServerConfig.getV6NaAddrConfigOptions());
-	    	globalV6IaTaConfigOptions = new DhcpV6ConfigOptions(xmlServerConfig.getV6IaTaConfigOptions());
-	    	globalV6TaAddrConfigOptions = new DhcpV6ConfigOptions(xmlServerConfig.getV6TaAddrConfigOptions());
-	    	globalV6IaPdConfigOptions = new DhcpV6ConfigOptions(xmlServerConfig.getV6IaPdConfigOptions());
-	    	globalV6PrefixConfigOptions = new DhcpV6ConfigOptions(xmlServerConfig.getV6PrefixConfigOptions());
-	    	globalV4ConfigOptions = new DhcpV4ConfigOptions(xmlServerConfig.getV4ConfigOptions());
-	    	
-	    	globalFilters = xmlServerConfig.getFilters();
-	    	
-	    	initLinkMap(xmlServerConfig.getLinks());
-	    	
-	        // must initLinkMap before initHighAvailability because
-	        // the HA FSMs need to sync leases by link (link-sync "TM")
-	        initHighAvailability();
-	    	
-	    	if (needWrite) {
-	    		saveConfig(xmlServerConfig, configFilename);
-	    	}
     	}
     	else {
     		throw new IllegalStateException("Failed to load configuration file: " + configFilename);
     	}
+    }
+    
+    /**
+     * Initialize this DhcpServerConfiguration instance that wraps
+     * the JAXB DhcpServerConfig object.
+     * 
+     * @param jaxbServerConfig	the JAXB DhcpServerConfig object
+     * @return true if either the v4 or v6 server ids was generated, indicating
+     *         to the caller that the resulting configuration has been updated
+     * @throws DhcpServerConfigException
+     * @throws JAXBException
+     * @throws IOException
+     */
+    public boolean init(DhcpServerConfig jaxbServerConfig) throws DhcpServerConfigException, JAXBException, IOException {
+    	
+		boolean updated = false;
+		
+    	validateConfigPolicies(jaxbServerConfig);
+    	
+    	if (initV4ServerId(jaxbServerConfig)) {
+    		updated = true;
+    	}
+    	
+    	if (initV6ServerId(jaxbServerConfig)) {
+    		updated = true;
+    	}
+    	
+    	initGlobals(jaxbServerConfig);
+
+    	dhcpLinkMap = buildDhcpLinkMap(jaxbServerConfig.getLinks());
+    	
+		String haRolePolicy = DhcpServerPolicies.globalPolicy(Property.HA_ROLE);
+		if ((haRolePolicy != null) && !haRolePolicy.isEmpty()) {
+			try {
+				haRole = HaRole.valueOf(haRolePolicy.toUpperCase());
+			}
+			catch (IllegalArgumentException ex) {
+				throw new DhcpServerConfigException("Unknown " + Property.HA_ROLE.key() + 
+													": " + haRole);
+			}
+		}
+
+        return updated;    	
+    }
+
+	public HaRole getHaRole() {
+		return haRole;
+	}
+
+	private boolean initV4ServerId(DhcpServerConfig jaxbServerConfig) throws IOException {
+		boolean serverIdGenerated = false;
+		V4ServerIdOption v4ServerId = jaxbServerConfig.getV4ServerIdOption();
+    	if ((v4ServerId == null) ||
+    		(v4ServerId.getIpAddress() == null)) {
+    		v4ServerId = generateV4ServerId();
+    		jaxbServerConfig.setV4ServerIdOption(v4ServerId);
+    		serverIdGenerated = true;
+    	}
+    	dhcpV4ServerIdOption = new DhcpV4ServerIdOption(v4ServerId.getIpAddress());
+		return serverIdGenerated;
+	}
+    
+    public static V4ServerIdOption generateV4ServerId() throws IOException {
+    	V4ServerIdOption v4ServerId = new V4ServerIdOption();
+		String ip = v4ServerId.getIpAddress();
+		if ((ip == null) || (ip.isEmpty())) {
+			//v4ServerId.setIpAddress(InetAddress.getLocalHost().getHostAddress());
+			List<InetAddress> addrs = JagornetDhcpServer.getFilteredIPv4Addrs();
+			if ((addrs == null) || addrs.isEmpty()) {
+				throw new IllegalStateException("No IPv4 addresses available on host");
+			}
+			v4ServerId.setIpAddress(addrs.get(0).getHostAddress());
+		}
+		return v4ServerId;
+    }
+    
+	private boolean initV6ServerId(DhcpServerConfig jaxbServerConfig) throws IOException {
+		boolean serverIdGenerated = false;
+    	V6ServerIdOption v6ServerId = jaxbServerConfig.getV6ServerIdOption();
+    	if ((v6ServerId == null) ||
+    		(v6ServerId.getOpaqueData() == null)) {
+    		v6ServerId = generateV6ServerId();
+    		jaxbServerConfig.setV6ServerIdOption(v6ServerId);
+    		serverIdGenerated = true;
+    	}
+    	BaseOpaqueData baseOpaqueData = 
+    			OpaqueDataUtil.toBaseOpaqueData(v6ServerId.getOpaqueData());
+    	dhcpV6ServerIdOption = new DhcpV6ServerIdOption(baseOpaqueData);
+		return serverIdGenerated;
+	}
+    
+    public static V6ServerIdOption generateV6ServerId() {
+    	V6ServerIdOption v6ServerId = new V6ServerIdOption();
+    	OpaqueData opaque = v6ServerId.getOpaqueData();
+    	if ( ( (opaque == null) ||
+    		   ((opaque.getAsciiValue() == null) || (opaque.getAsciiValue().isEmpty())) &&
+    		   ((opaque.getHexValue() == null) || (opaque.getHexValue().length <= 0)) ) ) {
+    		OpaqueData duid = OpaqueDataUtil.generateDUID_LLT();
+    		if (duid == null) {
+    			throw new IllegalStateException("Failed to create ServerID");
+    		}
+    		v6ServerId.setOpaqueData(duid);
+    	}
+    	return v6ServerId;
+    }
+
+	private void initGlobals(DhcpServerConfig jaxbServerConfig) {
+		globalPolicies = jaxbServerConfig.getPolicies();
+    	globalV6MsgConfigOptions = new DhcpV6ConfigOptions(jaxbServerConfig.getV6MsgConfigOptions());
+    	globalV6IaNaConfigOptions = new DhcpV6ConfigOptions(jaxbServerConfig.getV6IaNaConfigOptions());
+    	globalV6NaAddrConfigOptions = new DhcpV6ConfigOptions(jaxbServerConfig.getV6NaAddrConfigOptions());
+    	globalV6IaTaConfigOptions = new DhcpV6ConfigOptions(jaxbServerConfig.getV6IaTaConfigOptions());
+    	globalV6TaAddrConfigOptions = new DhcpV6ConfigOptions(jaxbServerConfig.getV6TaAddrConfigOptions());
+    	globalV6IaPdConfigOptions = new DhcpV6ConfigOptions(jaxbServerConfig.getV6IaPdConfigOptions());
+    	globalV6PrefixConfigOptions = new DhcpV6ConfigOptions(jaxbServerConfig.getV6PrefixConfigOptions());
+    	globalV4ConfigOptions = new DhcpV4ConfigOptions(jaxbServerConfig.getV4ConfigOptions());
+    	globalFilters = jaxbServerConfig.getFilters();
+    	if (dhcpV4MacFilter == null) {
+    		dhcpV4MacFilter = new DhcpV4MacFilter();
+    	}
+    	dhcpV4MacFilter.init();
+    	if (dhcpV6DuidFilter == null) {
+    		dhcpV6DuidFilter = new DhcpV6DuidFilter();
+    	}
+    	dhcpV6DuidFilter.init();
+	}
+	
+    public DhcpServerConfig reload(DhcpServerConfig jaxbServerConfig) throws DhcpServerConfigException, JAXBException, IOException {
+    	
+    	if (jaxbServerConfig != null) { 
+    		log.info("DhcpServerConfig reloading...");
+        	validateConfigPolicies(jaxbServerConfig);
+    		initGlobals(jaxbServerConfig);
+    		updateDhcpLinkMap(buildDhcpLinkMap(jaxbServerConfig.getLinks()));
+    		saveConfig(jaxbServerConfig);
+    		this.jaxbServerConfig = jaxbServerConfig;
+    		log.info("DhcpServerConfig reload complete.");
+    	}
+    	else {
+    		log.error("Unable to reload null DhcpServerConfig!");
+    	}
+    	return this.jaxbServerConfig;
+    }
+    
+    public void updateDhcpLinkMap(SortedMap<Subnet, DhcpLink> newLinkMap) {
+		if (newLinkMap != null) {			
+			Iterator<Map.Entry<Subnet, DhcpLink>> mapIter = dhcpLinkMap.entrySet().iterator();
+			while (mapIter.hasNext()) {
+				Map.Entry<Subnet, DhcpLink> entry = mapIter.next();
+				if (!newLinkMap.containsKey(entry.getKey())) {
+					// delete links that are not in the new map
+					entry.getValue().setState(DhcpLink.State.REMOVED);
+					mapIter.remove();					
+				}
+			}
+			// add or update any and all links in the new link map
+			dhcpLinkMap.putAll(newLinkMap);
+		}    	
+    	else {
+    		log.error("Unable to update null LinkMap!");
+    	}
+    }
+    
+    /**
+     * Return the underlying XML object representing the server config
+     * @return
+     */
+    public DhcpServerConfig getJaxbServerConfig() {
+    	return jaxbServerConfig;
     }
     
     public DhcpV6ServerIdOption getDhcpV6ServerIdOption() {
@@ -292,8 +409,39 @@ public class DhcpServerConfiguration
 		return globalPolicies;
 	}
 
-	public void setGlobalPolicies(PoliciesType globalPolicies) {
+	public void setGlobalPolicies(PoliciesType globalPolicies) throws DhcpServerConfigException {
+    	validatePolicies("server", globalPolicies);
 		this.globalPolicies = globalPolicies;
+		if (dhcpV4MacFilter != null) {
+			dhcpV4MacFilter.reload();
+		}
+		if (dhcpV6DuidFilter != null) {
+			dhcpV6DuidFilter.reload();
+		}
+	}
+
+	public DhcpV4MacFilter getDhcpV4MacFilter() {
+		if (dhcpV4MacFilter == null) {
+			dhcpV4MacFilter = new DhcpV4MacFilter();
+			dhcpV4MacFilter.init();
+		}
+		return dhcpV4MacFilter;
+	}
+
+	public void setDhcpV4MacFilter(DhcpV4MacFilter dhcpV4MacFilter) {
+		this.dhcpV4MacFilter = dhcpV4MacFilter;
+	}
+
+	public DhcpV6DuidFilter getDhcpV6DuidFilter() {
+		if (dhcpV6DuidFilter == null) {
+			dhcpV6DuidFilter = new DhcpV6DuidFilter();
+			dhcpV6DuidFilter.init();
+		}
+		return dhcpV6DuidFilter;
+	}
+
+	public void setDhcpV6DuidFilter(DhcpV6DuidFilter dhcpV6DuidFilter) {
+		this.dhcpV6DuidFilter = dhcpV6DuidFilter;
 	}
 
 	public DhcpV6ConfigOptions getGlobalV6MsgConfigOptions() {
@@ -368,70 +516,7 @@ public class DhcpServerConfiguration
 		this.globalFilters = globalFilters;
 	}
 
-	/**
-     * Initialize the server ids.
-     * 
-     * @return true if server ID(s) were generated
-     * 
-     * @throws IOException the exception
-     */
-    protected boolean initServerIds(DhcpServerConfig xmlServerConfig) throws IOException
-    {
-    	boolean generated = false;
-    	V6ServerIdOption v6ServerId = xmlServerConfig.getV6ServerIdOption();
-    	if (v6ServerId == null) {
-    		v6ServerId = new V6ServerIdOption();
-    	}
-    	OpaqueData opaque = v6ServerId.getOpaqueData();
-    	if ( ( (opaque == null) ||
-    		   ((opaque.getAsciiValue() == null) || (opaque.getAsciiValue().length() <= 0)) &&
-    		   ((opaque.getHexValue() == null) || (opaque.getHexValue().length <= 0)) ) ) {
-    		OpaqueData duid = OpaqueDataUtil.generateDUID_LLT();
-    		if (duid == null) {
-    			throw new IllegalStateException("Failed to create ServerID");
-    		}
-    		v6ServerId.setOpaqueData(duid);
-    		xmlServerConfig.setV6ServerIdOption(v6ServerId);
-    		generated = true;
-    	}
-    	
-    	V4ServerIdOption v4ServerId = xmlServerConfig.getV4ServerIdOption();
-    	if (v4ServerId == null) {
-    		v4ServerId = new V4ServerIdOption();
-    	}
-		String ip = v4ServerId.getIpAddress();
-		if ((ip == null) || (ip.length() <= 0)) {
-			v4ServerId.setIpAddress(InetAddress.getLocalHost().getHostAddress());
-			xmlServerConfig.setV4ServerIdOption(v4ServerId);
-			generated = true;
-		}
-		return generated;
-    }
-    
-    public static V6ServerIdOption generateV6ServerId() {
-    	V6ServerIdOption v6ServerId = new V6ServerIdOption();
-    	OpaqueData opaque = v6ServerId.getOpaqueData();
-    	if ( ( (opaque == null) ||
-    		   ((opaque.getAsciiValue() == null) || (opaque.getAsciiValue().length() <= 0)) &&
-    		   ((opaque.getHexValue() == null) || (opaque.getHexValue().length <= 0)) ) ) {
-    		OpaqueData duid = OpaqueDataUtil.generateDUID_LLT();
-    		if (duid == null) {
-    			throw new IllegalStateException("Failed to create ServerID");
-    		}
-    		v6ServerId.setOpaqueData(duid);
-    	}
-    	return v6ServerId;
-    }
-    
-    public static V4ServerIdOption generateV4ServerId() throws IOException {
-    	V4ServerIdOption v4ServerId = new V4ServerIdOption();
-		String ip = v4ServerId.getIpAddress();
-		if ((ip == null) || (ip.length() <= 0)) {
-			v4ServerId.setIpAddress(InetAddress.getLocalHost().getHostAddress());
-		}
-		return v4ServerId;
-    }
-    
+/* 
     private void initHighAvailability() throws DhcpServerConfigException {
         String haRole = DhcpServerPolicies.globalPolicy(Property.HA_ROLE);
         if (!haRole.isEmpty()) {
@@ -485,94 +570,219 @@ public class DhcpServerConfiguration
     public void setHaBackupFSM(HaBackupFSM haBackupFSM) {
     	this.haBackupFSM = haBackupFSM;
     }
-    
+*/
+
+	/**
+	 * Validate a loaded DhcpServerConfig by checking policies and links/pools.
+	 *
+	 * @param config the DhcpServerConfig to validate
+	 * @throws DhcpServerConfigException if validation fails
+	 */
+	public static void validateConfig(DhcpServerConfig config) throws DhcpServerConfigException {
+		if (config != null) {
+			validateConfigPolicies(config);
+			buildDhcpLinkMap(config.getLinks());
+		}
+	}
+
     /**
-     * Initialize the link map.
+     * Build the DhcpLink map from the Links in the configuration
      * 
+     * @return the map of DhcpLinks, which may be empty
      * @throws DhcpServerConfigException the exception
      */
-    protected void initLinkMap(LinksType linksType) throws DhcpServerConfigException
+    public static SortedMap<Subnet, DhcpLink> buildDhcpLinkMap(LinksType linksType) throws DhcpServerConfigException
     {
+    	SortedMap<Subnet, DhcpLink> linkMap = 
+    			Collections.synchronizedSortedMap(new TreeMap<Subnet, DhcpLink>());
     	if (linksType != null) {
         	List<Link> links = linksType.getLinkList();
             if ((links != null) && !links.isEmpty()) {
-                linkMap = new TreeMap<Subnet, DhcpLink>();
-                for (Link link : links) {
-                	String ifname = link.getInterface();
-                	if (ifname != null) {
-                		try {
-	                		NetworkInterface netIf = NetworkInterface.getByName(ifname);
-	            			if (netIf == null) {
-	            				// if not found by name, see if the name is actually an address
-	            				try {
-	            					InetAddress ipaddr = InetAddress.getByName(ifname);
-	            					netIf = NetworkInterface.getByInetAddress(ipaddr);
-	            				}
-	            				catch (UnknownHostException ex) {
-	            					log.warn("Unknown interface: " + ifname + ": " + ex);
-	            				}
-	            			}
-	                		if (netIf == null) {
-	                			throw new DhcpServerConfigException(
-	                					"Network interface not found: " + ifname);
-	                		}
-	                		if (!netIf.supportsMulticast()) {
-	                			throw new DhcpServerConfigException(
-	                					"Network interface does not support multicast: " + ifname);
-	                		}
-	                		if (!netIf.getInetAddresses().hasMoreElements()) {
-	                			throw new DhcpServerConfigException(
-	                					"Network interface has no configured addresses: " + ifname);
-	                		}
-	                		// set this link's address to the IPv6 link-local address of the interface
-	                		// when a packet is received on the link-local address, we use it
-	                		// to find the client's Link as configured for the server
-	                		link.setAddress(
-	                				Util.netIfIPv6LinkLocalAddress(netIf).getHostAddress()
-	                				+ "/128");	// subnet of one
-                		}
-                		catch (SocketException ex) {
-                			throw new DhcpServerConfigException(
-                					"Invalid network interface: " + ifname, ex);
-                		}
+            	for (Link link : links) {
+                	DhcpLink dhcpLink = buildDhcpLink(link);
+                	if (dhcpLink != null) {
+                		putDhcpLink(linkMap, dhcpLink);
                 	}
-                    String addr = link.getAddress();
-                    if (addr != null) {
-                        String[] s = addr.split("/");
-                        if ((s != null) && (s.length == 2)) {
-                            try {
-								Subnet subnet = new Subnet(s[0], s[1]);
-								log.info("Adding subnet=" + subnet.toString() +
-										" to link map for link:" +
-										" name='" + link.getName() + 
-										((link.getInterface() != null) ?  
-												"' interface=" + link.getInterface() :
-												"' address=" + link.getAddress())); 
-								linkMap.put(subnet, new DhcpLink(subnet, link));
-							} 
-                            catch (NumberFormatException ex) {
-                            	throw new DhcpServerConfigException(
-                            			"Invalid link address" + addr, ex);
-							} 
-                            catch (UnknownHostException ex) {
-                            	throw new DhcpServerConfigException(
-                            			"Invalid link address" + addr, ex);
-							}
-                        }
-                        else {
-                        	throw new DhcpServerConfigException(
-                        			"Unsupported Link address=" + addr +
-                        			": expected prefix/prefixlen format");
-                        }
-                    }
-                    else {
-                    	throw new DhcpServerConfigException(
-                    			"Link must specify an interface or address element");
-                    }
                 }
         	}
     	}
+    	return linkMap;
     }
+
+	public static DhcpLink buildDhcpLink(Link link) throws DhcpServerConfigException {
+		String ifname = link.getInterface();
+		if (ifname != null) {
+			try {
+				NetworkInterface netIf = getNetworkInterface(ifname);
+				// set this link's address to the IPv6 link-local address of the interface
+				// when a packet is received on the link-local address, we use it
+				// to find the client's Link as configured for the server
+				link.setAddress(
+						Util.netIfIPv6LinkLocalAddress(netIf).getHostAddress()
+						+ "/128");	// subnet of one
+			}
+			catch (SocketException ex) {
+				throw new DhcpServerConfigException(
+						"Invalid network interface: " + ifname, ex);
+			}
+		}
+		String addr = link.getAddress();
+		if (addr != null) {
+		    String[] s = addr.split("/");
+		    if ((s != null) && (s.length == 2)) {
+		        try {
+					Subnet subnet = new Subnet(s[0], s[1]);
+					if (ifname == null) {
+						validateLinkPools(subnet, link);
+					}
+					return new DhcpLink(subnet, link);
+				} 
+		        catch (NumberFormatException ex) {
+		        	throw new DhcpServerConfigException(
+		        			"Invalid link address" + addr, ex);
+				} 
+		        catch (UnknownHostException ex) {
+		        	throw new DhcpServerConfigException(
+		        			"Invalid link address" + addr, ex);
+				}
+		    }
+		    else {
+		    	throw new DhcpServerConfigException(
+		    			"Unsupported Link address=" + addr +
+		    			": expected prefix/prefixlen format");
+		    }
+		}
+		else {
+			throw new DhcpServerConfigException(
+					"Link must specify an interface or address element");
+		}
+	}
+	
+	public static void validateLinkPools(Subnet subnet, Link link) throws DhcpServerConfigException {
+		if ((subnet != null) && (link != null)) {
+			if (link.getInterface() != null) {
+				return;
+			}
+			if (!subnet.isV6()) {
+				V4AddressPoolsType addrPoolsType = link.getV4AddrPools();
+				if (addrPoolsType != null) {
+					for (V4AddressPool pool : addrPoolsType.getPoolList()) {
+						if (!pool.isNotInLinkSubnet()) {
+							validateRangeInSubnet(subnet, pool.getRange());
+						}
+					}
+				}
+			}
+			else {
+				V6AddressPoolsType addrPoolsType = link.getV6NaAddrPools();
+				if (addrPoolsType != null) {
+					for (V6AddressPool pool : addrPoolsType.getPoolList()) {
+						if (!pool.isNotInLinkSubnet()) {
+							validateRangeInSubnet(subnet, pool.getRange());
+						}
+					}
+				}				
+				addrPoolsType = link.getV6TaAddrPools();
+				if (addrPoolsType != null) {
+					for (V6AddressPool pool : addrPoolsType.getPoolList()) {
+						if (!pool.isNotInLinkSubnet()) {
+							validateRangeInSubnet(subnet, pool.getRange());
+						}
+					}
+				}				
+				V6PrefixPoolsType prefixPoolsType = link.getV6PrefixPools();
+				if (prefixPoolsType != null) {
+					for (V6PrefixPool pool : prefixPoolsType.getPoolList()) {
+						if (!pool.isNotInLinkSubnet()) {
+							validateRangeInSubnet(subnet, pool.getRange());
+						}
+					}
+				}				
+			}
+		}
+	}
+
+	public static void validateRangeInSubnet(Subnet subnet, String range) throws DhcpServerConfigException {
+		if ((subnet != null) && (range != null)) {
+			String[] addrs = range.split("-");
+			if (addrs.length == 2) {
+				try {
+					InetAddress start = InetAddress.getByName(addrs[0]);
+					if (!subnet.contains(start)) {
+						throw new DhcpServerConfigException("Range start address: " + start.getHostAddress() +
+															" is not in Link subnet: " + subnet);
+					}
+					InetAddress end = InetAddress.getByName(addrs[1]);
+					if (!subnet.contains(end)) {
+						throw new DhcpServerConfigException("Range end address: " + end.getHostAddress() +
+															" is not in Link subnet: " + subnet);
+					}
+				}
+				catch (UnknownHostException ex) {
+					throw new DhcpServerConfigException("Invalid range=" + range + ": " + ex);
+				}
+			}
+		}
+	}
+	
+	public static void putDhcpLink(SortedMap<Subnet, DhcpLink> map, DhcpLink dhcpLink) {
+		Subnet subnet = dhcpLink.getSubnet();
+		Link link = dhcpLink.getLink();
+		log.info("Putting subnet=" + subnet.toString() +
+				" to DhcpLink map for link:" +
+				" name='" + link.getName() + 
+				((link.getInterface() != null) ?  
+						"' interface=" + link.getInterface() :
+						"' address=" + link.getAddress())); 
+		DhcpLink prevDhcpLink = map.put(subnet, dhcpLink);
+		if (prevDhcpLink == null) {
+			log.debug("Subnet link added");
+		}
+		else {
+			log.debug("Subnet link updated");
+		}
+	}
+	
+	public void removeDhcpLink(SortedMap<Subnet, DhcpLink> map, Subnet subnet) {
+		log.info("Removing subnet=" + subnet.toString() +
+				" from link map");
+		if (map.containsKey(subnet)) {
+			DhcpLink oldDhcpLink = map.get(subnet);
+			oldDhcpLink.setState(DhcpLink.State.REMOVED);
+			map.remove(subnet);
+			log.debug("Subnet link removed");
+		}
+		else {
+			log.debug("Subnet link does not exist");
+		}
+	}
+
+	public static NetworkInterface getNetworkInterface(String ifname) throws SocketException, DhcpServerConfigException {
+		NetworkInterface netIf = NetworkInterface.getByName(ifname);
+		if (netIf == null) {
+			// if not found by name, see if the name is actually an address
+			try {
+				InetAddress ipaddr = InetAddress.getByName(ifname);
+				netIf = NetworkInterface.getByInetAddress(ipaddr);
+			}
+			catch (UnknownHostException ex) {
+				log.warn("Unknown interface: " + ifname + ": " + ex);
+			}
+		}
+		if (netIf == null) {
+			throw new DhcpServerConfigException(
+					"Network interface not found: " + ifname);
+		}
+		if (!netIf.supportsMulticast()) {
+			throw new DhcpServerConfigException(
+					"Network interface does not support multicast: " + ifname);
+		}
+		if (!netIf.getInetAddresses().hasMoreElements()) {
+			throw new DhcpServerConfigException(
+					"Network interface has no configured addresses: " + ifname);
+		}
+		return netIf;
+	}
     
     /**
      * Gets the link map.
@@ -581,7 +791,7 @@ public class DhcpServerConfiguration
      */
     public SortedMap<Subnet, DhcpLink> getLinkMap()
     {
-        return linkMap;
+        return dhcpLinkMap;
     }
     
     public V6NaAddrBindingManager getV6NaAddrBindingMgr() {
@@ -635,8 +845,8 @@ public class DhcpServerConfiguration
     public DhcpLink findLinkForAddress(InetAddress inetAddr)
     {
     	if (inetAddr instanceof Inet6Address) {
-            if ((linkMap != null) && !linkMap.isEmpty()) {
-            	for (DhcpLink link : linkMap.values()) {
+            if ((dhcpLinkMap != null) && !dhcpLinkMap.isEmpty()) {
+            	for (DhcpLink link : dhcpLinkMap.values()) {
             		V6AddressPoolsType addrPoolType = link.getLink().getV6NaAddrPools();
             		if (addrPoolType != null) {
             			List<V6AddressPool> addrPools = addrPoolType.getPoolList();
@@ -677,8 +887,8 @@ public class DhcpServerConfiguration
             }
     	}
     	else {
-            if ((linkMap != null) && !linkMap.isEmpty()) {
-            	for (DhcpLink link : linkMap.values()) {
+            if ((dhcpLinkMap != null) && !dhcpLinkMap.isEmpty()) {
+            	for (DhcpLink link : dhcpLinkMap.values()) {
             		V4AddressPoolsType addrPoolType = link.getLink().getV4AddrPools();
             		if (addrPoolType != null) {
             			List<V4AddressPool> addrPools = addrPoolType.getPoolList();
@@ -700,8 +910,200 @@ public class DhcpServerConfiguration
             	}
             }
     	}
+        if ((dhcpLinkMap != null) && !dhcpLinkMap.isEmpty() && (inetAddr != null)) {
+            for (DhcpLink link : dhcpLinkMap.values()) {
+                if (link.getSubnet() != null && link.getSubnet().contains(inetAddr)) {
+                    return link;
+                }
+            }
+        }
         return null;
     }
+
+    /**
+     * Find DhcpLink corresponding to an XML Link.
+     *
+     * @param link the XML Link
+     * @return the DhcpLink wrapper, or null if not found
+     */
+    public DhcpLink findDhcpLink(Link link)
+    {
+        if (link != null && dhcpLinkMap != null) {
+            for (DhcpLink dhcpLink : dhcpLinkMap.values()) {
+                if (dhcpLink.getLink() == link) {
+                    return dhcpLink;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Finds the forward domain name configured for a DHCP client.
+     * Checks explicit policies (ddns.domain, ddns.forward.zone.name), followed by
+     * the client's configured DHCP domain name option (Option 15 for v4, Option 24 for v6).
+     *
+     * @param requestMsg the DHCP request message, if available
+     * @param link the XML link, if available
+     * @param configObj the config object, if available
+     * @param addr the assigned IP address, if available
+     * @return the configured forward domain name, or null if none found
+     */
+    public String findConfiguredForwardDomain(DhcpMessage requestMsg,
+                                              Link link,
+                                              DhcpConfigObject configObj,
+                                              InetAddress addr)
+    {
+        // 1. Explicit ddns.domain policy
+        String domain = DhcpServerPolicies.effectivePolicy(requestMsg, configObj, link, Property.DDNS_DOMAIN);
+        if (domain != null && !domain.trim().isEmpty()) {
+            return domain.trim();
+        }
+
+        // 2. Explicit ddns.forward.zone.name policy
+        String zone = DhcpServerPolicies.effectivePolicy(requestMsg, configObj, link, Property.DDNS_FORWARD_ZONE_NAME);
+        if (zone != null && !zone.trim().isEmpty()) {
+            return zone.trim();
+        }
+
+        // 3. Fallback to client configured DHCP domain option (Option 15 for v4, Option 24 for v6)
+        boolean isV6 = (addr instanceof Inet6Address) || (requestMsg instanceof DhcpV6Message);
+        if (!isV6 && addr == null && requestMsg == null && link != null && link.getAddress() != null) {
+            isV6 = link.getAddress().contains(":");
+        }
+
+        DhcpLink dhcpLink = (configObj instanceof DhcpLink) ? (DhcpLink) configObj : findDhcpLink(link);
+        if (dhcpLink == null && addr != null) {
+            dhcpLink = findLinkForAddress(addr);
+        }
+
+        if (isV6) {
+            DhcpV6OptionConfigObject v6ConfigObj = (configObj instanceof DhcpV6OptionConfigObject) ? (DhcpV6OptionConfigObject) configObj : null;
+            DhcpV6Message v6Msg = (requestMsg instanceof DhcpV6Message) ? (DhcpV6Message) requestMsg : null;
+            Map<Integer, DhcpOption> optMap = effectiveMsgOptions(v6Msg, dhcpLink, v6ConfigObj);
+            if (optMap != null) {
+                DhcpOption opt = optMap.get(DhcpConstants.V6OPTION_DOMAIN_SEARCH_LIST);
+                if (opt instanceof BaseDomainNameListOption) {
+                    List<String> list = ((BaseDomainNameListOption) opt).getDomainNameList();
+                    if (list != null && !list.isEmpty()) {
+                        String dom = list.get(0);
+                        if (dom != null && !dom.trim().isEmpty()) {
+                            return dom.trim();
+                        }
+                    }
+                }
+            }
+            if (link != null && link.getV6MsgConfigOptions() != null) {
+                V6DomainSearchListOption sl = link.getV6MsgConfigOptions().getV6DomainSearchListOption();
+                if (sl != null && sl.getDomainNameList() != null && !sl.getDomainNameList().isEmpty()) {
+                    String dom = sl.getDomainNameList().get(0);
+                    if (dom != null && !dom.trim().isEmpty()) {
+                        return dom.trim();
+                    }
+                }
+            }
+            if (globalV6MsgConfigOptions != null) {
+                DhcpOption opt = globalV6MsgConfigOptions.getDhcpOptionMap().get(DhcpConstants.V6OPTION_DOMAIN_SEARCH_LIST);
+                if (opt instanceof BaseDomainNameListOption) {
+                    List<String> list = ((BaseDomainNameListOption) opt).getDomainNameList();
+                    if (list != null && !list.isEmpty()) {
+                        String dom = list.get(0);
+                        if (dom != null && !dom.trim().isEmpty()) {
+                            return dom.trim();
+                        }
+                    }
+                }
+            }
+        }
+        else {
+            DhcpV4OptionConfigObject v4ConfigObj = (configObj instanceof DhcpV4OptionConfigObject) ? (DhcpV4OptionConfigObject) configObj : null;
+            DhcpV4Message v4Msg = (requestMsg instanceof DhcpV4Message) ? (DhcpV4Message) requestMsg : null;
+            Map<Integer, DhcpOption> optMap = effectiveV4AddrOptions(v4Msg, dhcpLink, v4ConfigObj);
+            if (optMap != null) {
+                DhcpOption opt = optMap.get(DhcpConstants.V4OPTION_DOMAIN_NAME);
+                if (opt instanceof BaseDomainNameOption) {
+                    String dom = ((BaseDomainNameOption) opt).getDomainName();
+                    if (dom != null && !dom.trim().isEmpty()) {
+                        return dom.trim();
+                    }
+                }
+            }
+            if (link != null && link.getV4ConfigOptions() != null) {
+                V4DomainNameOption dno = link.getV4ConfigOptions().getV4DomainNameOption();
+                if (dno != null && dno.getDomainName() != null && !dno.getDomainName().trim().isEmpty()) {
+                    return dno.getDomainName().trim();
+                }
+            }
+            if (globalV4ConfigOptions != null) {
+                DhcpOption opt = globalV4ConfigOptions.getDhcpOptionMap().get(DhcpConstants.V4OPTION_DOMAIN_NAME);
+                if (opt instanceof BaseDomainNameOption) {
+                    String dom = ((BaseDomainNameOption) opt).getDomainName();
+                    if (dom != null && !dom.trim().isEmpty()) {
+                        return dom.trim();
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Determines the subnet prefix length for a client address or link.
+     *
+     * @param addr the client IP address, if available
+     * @param link the XML link, if available
+     * @param configObj the config object, if available
+     * @return the prefix length, or -1 if not determined
+     */
+    public int findSubnetPrefixLength(InetAddress addr, Link link, DhcpConfigObject configObj)
+    {
+        DhcpLink dhcpLink = (configObj instanceof DhcpLink) ? (DhcpLink) configObj : findDhcpLink(link);
+        if (dhcpLink == null && addr != null) {
+            dhcpLink = findLinkForAddress(addr);
+        }
+        if (dhcpLink != null && dhcpLink.getSubnet() != null) {
+            return dhcpLink.getSubnet().getPrefixLength();
+        }
+        if (link != null && link.getAddress() != null) {
+            String linkAddr = link.getAddress();
+            int slash = linkAddr.indexOf('/');
+            if (slash >= 0) {
+                try {
+                    return Integer.parseInt(linkAddr.substring(slash + 1).trim());
+                } catch (NumberFormatException ignored) {}
+            }
+        }
+        return -1;
+    }
+    
+    /*
+    public DhcpLink findLinkForAddressV6(Inet6Address inet6Addr)
+    {
+        if ((dhcpLinkMap != null) && !dhcpLinkMap.isEmpty()) {
+        	dhcpLinkMap.values().stream()
+        		.filter((DhcpLink dhcpLink) -> {
+            		V6AddressPoolsType addrPoolType = dhcpLink.getLink().getV6NaAddrPools();
+            		if (addrPoolType != null) {
+            			List<V6AddressPool> addrPools = addrPoolType.getPoolList();
+            			if (addrPools != null) {
+            				addrPools.stream()
+            					.filter((addrPool) -> {
+    	        					Range range = new Range(addrPool.getRange());
+    	        					if (range.contains(inet6Addr)) {
+    	        						return dhcpLink;
+    	        					}
+             					}
+            			}
+            		}
+            		return null;
+        		})
+            	.
+        	for (DhcpLink link : dhcpLinkMap.values()) {
+        		V6AddressPoolsType addrPoolType = link.getLink().getV6NaAddrPools();
+        	}
+        }
+    }
+    */
 
     /**
      * Find dhcp link.
@@ -714,14 +1116,14 @@ public class DhcpServerConfiguration
     public DhcpLink findDhcpLink(Inet6Address local, Inet6Address remote)
     {
         DhcpLink link = null;
-        if ((linkMap != null) && !linkMap.isEmpty()) {
+        if ((dhcpLinkMap != null) && !dhcpLinkMap.isEmpty()) {
         	if (local.isLinkLocalAddress()) {
         		// if the local address is link-local, then the request
         		// was received directly from the client on the interface
         		// with that link-local address, which is the linkMap key
         		log.debug("Looking for Link by link local address: " + local.getHostAddress());
 	            Subnet s = new Subnet(local, 128);
-        		link = linkMap.get(s);
+        		link = dhcpLinkMap.get(s);
         	}
         	else if (!remote.isLinkLocalAddress()) { 
         		// if the remote (client) address is not link-local, then the client
@@ -758,7 +1160,7 @@ public class DhcpServerConfiguration
     public DhcpLink findDhcpLink(Inet4Address local, Inet4Address remote)
     {
         DhcpLink link = null;
-        if ((linkMap != null) && !linkMap.isEmpty()) {
+        if ((dhcpLinkMap != null) && !dhcpLinkMap.isEmpty()) {
         	if (remote.equals(DhcpConstants.ZEROADDR_V4)) {
         		// if the remote address is zero, then the request was received
         		// from a client without an address on the broadcast channel, so
@@ -794,7 +1196,7 @@ public class DhcpServerConfiguration
         	s = new Subnet(addr, 128);
         }
         // find links less than the given address
-        SortedMap<Subnet, DhcpLink> subMap = linkMap.headMap(s);
+        SortedMap<Subnet, DhcpLink> subMap = dhcpLinkMap.headMap(s);
         if ((subMap != null) && !subMap.isEmpty()) {
         	// the last one in the sub map should contain the address
             Subnet k = subMap.lastKey();
@@ -803,7 +1205,7 @@ public class DhcpServerConfiguration
             }
         }
         // find links greater or equal to given address
-        subMap = linkMap.tailMap(s);
+        subMap = dhcpLinkMap.tailMap(s);
         if ((subMap != null) && !subMap.isEmpty()) {
         	// the first one in the sub map should contain the address
             Subnet k = subMap.firstKey();
@@ -958,8 +1360,19 @@ public class DhcpServerConfiguration
         ConfigSyntax syntax = getConfigSyntax(filename);
     	InputStream inputStream = null;
     	try {
-    		ResourceLoader resourceLoader = new DefaultResourceLoader();
-    		Resource resource = resourceLoader.getResource(filename);
+    		Resource resource = null;
+    		if (filename.startsWith("classpath:")) {
+    			resource = new DefaultResourceLoader().getResource(filename);
+    		}
+    		else {
+    			File file = new File(filename.startsWith("file:") ? filename.substring(5) : filename);
+    			if (file.exists() || file.isAbsolute()) {
+    				resource = new FileSystemResource(file);
+    			}
+    			else {
+    				resource = new DefaultResourceLoader().getResource(filename);
+    			}
+    		}
     		inputStream = resource.getInputStream();
     		if (syntax == ConfigSyntax.XML) {
     			config = loadXmlConfig(inputStream);
@@ -970,18 +1383,12 @@ public class DhcpServerConfiguration
     		else if (syntax == ConfigSyntax.YAML) {
     			config = loadYamlConfig(inputStream);
     		}
+    		serverConfigFilename = filename;
     	}
     	finally {
     		if (inputStream != null) {
     			inputStream.close();
     		}
-    	}
-    	if (config != null) {
-    		validateConfigPolicies(config);
-        	log.info("Server configuration file loaded.");
-    	}
-    	else {
-    		log.error("No server configuration loaded.");
     	}
     	return config;
     }
@@ -1005,41 +1412,26 @@ public class DhcpServerConfiguration
     	return syntax;
     }
     
-    public static DhcpServerConfig loadXmlConfig(InputStream inputStream) 
-    		throws DhcpServerConfigException, JAXBException
+    public static DhcpServerConfig loadXmlConfig(InputStream inputStream) throws JAXBException
     {
-    	DhcpServerConfig config = null;
         JAXBContext jc = JAXBContext.newInstance(DhcpServerConfig.class);
         Unmarshaller unmarshaller = jc.createUnmarshaller();
         //TODO: consider VEC or ValidationEventHandler implementation
         //ValidationEventCollector vec = new ValidationEventCollector();
         unmarshaller.setEventHandler(new DefaultValidationEventHandler());
-        config = (DhcpServerConfig) unmarshaller.unmarshal(inputStream);
-        return config;
+        return (DhcpServerConfig) unmarshaller.unmarshal(inputStream);
     }
     
-    public static DhcpServerConfig loadJsonConfig(InputStream inputStream)
-    		throws DhcpServerConfigException, IOException
+    public static DhcpServerConfig loadJsonConfig(InputStream inputStream) throws IOException
     {
-    	DhcpServerConfig config = null;
-		ObjectMapper mapper = new ObjectMapper(new JsonFactory());
-		SimpleModule module = new SimpleModule();
-		registerJsonDeserializers(module);
-		mapper.registerModule(module);
-		config = mapper.readValue(inputStream, DhcpServerConfig.class);
-		return config;
+		ObjectMapper jsonMapper = jacksonMapper.getJsonObjectMapper();
+		return jsonMapper.readValue(inputStream, DhcpServerConfig.class);
     }
     
-    public static DhcpServerConfig loadYamlConfig(InputStream inputStream)
-    		throws DhcpServerConfigException, IOException
+    public static DhcpServerConfig loadYamlConfig(InputStream inputStream) throws IOException
     {
-    	DhcpServerConfig config = null;
-		ObjectMapper mapper = new ObjectMapper(new YAMLFactory());
-		SimpleModule module = new SimpleModule();
-		registerJsonDeserializers(module);
-		mapper.registerModule(module);
-		config = mapper.readValue(inputStream, DhcpServerConfig.class);
-		return config;
+		ObjectMapper yamlMapper = jacksonMapper.getYamlObjectMapper();
+		return yamlMapper.readValue(inputStream, DhcpServerConfig.class);
     }
     
     public static void validateConfigPolicies(DhcpServerConfig config) throws DhcpServerConfigException {
@@ -1174,6 +1566,19 @@ public class DhcpServerConfiguration
     }
     
     /**
+     * Re-save the current configuration to the file used at startup
+     * @param config
+     * @throws DhcpServerConfigException
+     * @throws JAXBException
+     * @throws IOException
+     */
+    public void saveConfig(DhcpServerConfig config)
+    		throws DhcpServerConfigException, JAXBException, IOException
+    {
+    	saveConfig(config, serverConfigFilename);
+    }
+    
+    /**
      * Save the server configuration to a file.
      * 
      * @param config the DhcpV6ServerConfig to save
@@ -1217,40 +1622,25 @@ public class DhcpServerConfiguration
     
     public static void saveXmlConfig(DhcpServerConfig config, OutputStream outputStream) 
     		throws JAXBException {
-        JAXBContext jc = JAXBContext.newInstance(DhcpServerConfig.class);
-        Marshaller marshaller = jc.createMarshaller();
+        JAXBContext jaxbContext = JAXBContext.newInstance(DhcpServerConfig.class);
+        Marshaller marshaller = jaxbContext.createMarshaller();
         marshaller.setProperty(Marshaller.JAXB_FORMATTED_OUTPUT, true);
         marshaller.marshal(config, outputStream);	
     }
     
     public static void saveJsonConfig(DhcpServerConfig config, OutputStream outputStream) 
     		throws IOException {
-    	ObjectMapper mapper = new ObjectMapper(new JsonFactory());
-    	mapper.setSerializationInclusion(Include.NON_NULL);
-    	AnnotationIntrospector introspector =
-    	    new JaxbAnnotationIntrospector(mapper.getTypeFactory());   
-    	mapper.setAnnotationIntrospector(introspector);
-    	SimpleModule module = new SimpleModule();
-    	registerJsonSerializers(module);
-    	mapper.registerModule(module);
-		mapper.enable(SerializationFeature.INDENT_OUTPUT);
-    	mapper.writeValue(outputStream, config);
+		ObjectMapper jsonMapper = jacksonMapper.getJsonObjectMapper();
+    	jsonMapper.writeValue(outputStream, config);
     }
     
     public static void saveYamlConfig(DhcpServerConfig config, OutputStream outputStream) 
     		throws IOException {
-    	ObjectMapper mapper = new ObjectMapper(new YAMLFactory());
-    	mapper.setSerializationInclusion(Include.NON_NULL);
-    	AnnotationIntrospector introspector =
-    	    new JaxbAnnotationIntrospector(mapper.getTypeFactory());   
-    	mapper.setAnnotationIntrospector(introspector);
-    	SimpleModule module = new SimpleModule();
-    	registerJsonSerializers(module);
-    	mapper.registerModule(module);
-    	mapper.writeValue(outputStream, config);
+		ObjectMapper yamlMapper = jacksonMapper.getYamlObjectMapper();
+    	yamlMapper.writeValue(outputStream, config);
     }
     
-    public static void convertConfig(String configFileIn, String configFileOut) 
+    public void convertConfig(String configFileIn, String configFileOut) 
     		throws DhcpServerConfigException, JAXBException, IOException {
     	
     	DhcpServerConfig config = loadConfig(configFileIn);
@@ -1334,7 +1724,7 @@ public class DhcpServerConfiguration
      */
     public Map<Integer, DhcpOption> effectiveIaNaOptions(DhcpV6Message requestMsg)
     {
-    	Map<Integer, DhcpOption> optionMap = new TreeMap<Integer, DhcpOption>();
+    	Map<Integer, DhcpOption> optionMap = new TreeMap<>();
     	if (globalV6IaNaConfigOptions != null) {
     		optionMap.putAll(globalV6IaNaConfigOptions.getDhcpOptionMap());
     	}
@@ -1403,7 +1793,7 @@ public class DhcpServerConfiguration
      */
     public Map<Integer, DhcpOption> effectiveNaAddrOptions(DhcpV6Message requestMsg)
     {
-    	Map<Integer, DhcpOption> optionMap = new TreeMap<Integer, DhcpOption>();
+    	Map<Integer, DhcpOption> optionMap = new TreeMap<>();
     	if (globalV6NaAddrConfigOptions != null) {
     		optionMap.putAll(globalV6NaAddrConfigOptions.getDhcpOptionMap());
     	}
@@ -1481,7 +1871,7 @@ public class DhcpServerConfiguration
      */
     public Map<Integer, DhcpOption> effectiveIaTaOptions(DhcpV6Message requestMsg)
     {
-    	Map<Integer, DhcpOption> optionMap = new TreeMap<Integer, DhcpOption>();
+    	Map<Integer, DhcpOption> optionMap = new TreeMap<>();
     	if (globalV6IaTaConfigOptions != null) {
     		optionMap.putAll(globalV6IaTaConfigOptions.getDhcpOptionMap());
     	}
@@ -1551,7 +1941,7 @@ public class DhcpServerConfiguration
      */
     public Map<Integer, DhcpOption> effectiveTaAddrOptions(DhcpV6Message requestMsg)
     {
-    	Map<Integer, DhcpOption> optionMap = new TreeMap<Integer, DhcpOption>();
+    	Map<Integer, DhcpOption> optionMap = new TreeMap<>();
     	if (globalV6TaAddrConfigOptions != null) {
     		optionMap.putAll(globalV6TaAddrConfigOptions.getDhcpOptionMap());
     	}
@@ -1576,7 +1966,7 @@ public class DhcpServerConfiguration
     													   DhcpLink dhcpLink)
     {
     	Map<Integer, DhcpOption> optionMap = effectiveTaAddrOptions(requestMsg);
-    	if ((dhcpLink != null) && (dhcpLink != null)) {
+    	if ((dhcpLink != null) && (dhcpLink.getLink() != null)) {
 	    	DhcpV6ConfigOptions configOptions = dhcpLink.getTaAddrConfigOptions();
 	    	if (configOptions != null) {
 	    		optionMap.putAll(configOptions.getDhcpOptionMap());
@@ -1629,7 +2019,7 @@ public class DhcpServerConfiguration
      */
     public Map<Integer, DhcpOption> effectiveIaPdOptions(DhcpV6Message requestMsg)
     {
-    	Map<Integer, DhcpOption> optionMap = new TreeMap<Integer, DhcpOption>();
+    	Map<Integer, DhcpOption> optionMap = new TreeMap<>();
     	if (globalV6IaPdConfigOptions != null) {
     		optionMap.putAll(globalV6IaPdConfigOptions.getDhcpOptionMap());
     	}
@@ -1698,7 +2088,7 @@ public class DhcpServerConfiguration
      */
     public Map<Integer, DhcpOption> effectivePrefixOptions(DhcpV6Message requestMsg)
     {
-    	Map<Integer, DhcpOption> optionMap = new TreeMap<Integer, DhcpOption>();
+    	Map<Integer, DhcpOption> optionMap = new TreeMap<>();
     	if (globalV6PrefixConfigOptions != null) {
     		optionMap.putAll(globalV6PrefixConfigOptions.getDhcpOptionMap());
     	}
@@ -1723,7 +2113,7 @@ public class DhcpServerConfiguration
     													   DhcpLink dhcpLink)
     {
     	Map<Integer, DhcpOption> optionMap = effectivePrefixOptions(requestMsg);
-    	if ((dhcpLink != null) && (dhcpLink != null)) {
+    	if ((dhcpLink != null) && (dhcpLink.getLink() != null)) {
 	    	DhcpV6ConfigOptions configOptions = dhcpLink.getPrefixConfigOptions();
 	    	if (configOptions != null) {
 	    		optionMap.putAll(configOptions.getDhcpOptionMap());
@@ -1776,7 +2166,7 @@ public class DhcpServerConfiguration
      */
     public Map<Integer, DhcpOption> effectiveV4AddrOptions(DhcpV4Message requestMsg)
     {
-    	Map<Integer, DhcpOption> optionMap = new TreeMap<Integer, DhcpOption>();
+    	Map<Integer, DhcpOption> optionMap = new TreeMap<>();
     	if (globalV4ConfigOptions != null) {
     		optionMap.putAll(globalV4ConfigOptions.getDhcpOptionMap());
     	}
@@ -2698,292 +3088,128 @@ public class DhcpServerConfiguration
 		return true;
     }
     
-    public static void registerJsonDeserializers(SimpleModule module) {
-    	// need this deserializer to handle hexValue for JSON and YAML, 
-    	// it is handled in XML via the hexBinary XML Schema data type
-		module.addDeserializer(OpaqueData.class, 
-				new OpaqueDataJsonDeserializer());
-		/*
-		 * Not needed after XML schema change to make bindings
-		 * more friendly for JSON and YAML configuration files.
-		 * 
-		module.addDeserializer(PoliciesType.class, 
-				new PoliciesTypeJsonDeserializer());
-		module.addDeserializer(LinksType.class, 
-				new LinksTypeJsonDeserializer());
-		module.addDeserializer(FiltersType.class, 
-				new FiltersTypeJsonDeserializer());
-		module.addDeserializer(V4AddressPoolsType.class,
-				new V4AddressPoolsTypeJsonDeserializer());
-		module.addDeserializer(V6AddressPoolsType.class,
-				new V6AddressPoolsTypeJsonDeserializer());
-		module.addDeserializer(V6PrefixPoolsType.class,
-				new V6PrefixPoolsTypeJsonDeserializer());
-		*/
-    }
-    
-    public static void registerJsonSerializers(SimpleModule module) {
-    	// not sure why OpaqueDataSeriaizer is not needed, but
-    	// it appears that Jackson can interpret the hexBinary
-    	// XML Schema data type when writing, but not reading?
-    	
-    	/*
-		 * Not needed after XML schema change to make bindings
-		 * more friendly for JSON and YAML configuration files.
-		 * 
-		module.addSerializer(PoliciesType.class, 
-				new PoliciesTypeJsonSerializer());
-		module.addSerializer(LinksType.class, 
-				new LinksTypeJsonSerializer());
-		module.addSerializer(FiltersType.class, 
-				new FiltersTypeJsonSerializer());
-		module.addSerializer(V4AddressPoolsType.class,
-				new V4AddressPoolsTypeJsonSerializer());
-		module.addSerializer(V6AddressPoolsType.class,
-				new V6AddressPoolsTypeJsonSerializer());
-		module.addSerializer(V6PrefixPoolsType.class,
-				new V6PrefixPoolsTypeJsonSerializer());
-		*/
-    }
-    
-    private static final class OpaqueDataJsonDeserializer extends JsonDeserializer<OpaqueData> {
-		@Override
-		public OpaqueData deserialize(JsonParser p, DeserializationContext ctxt)
-				throws IOException, JsonProcessingException {
-			ObjectCodec oc = p.getCodec();
-			JsonNode opaqueNode = oc.readTree(p);
+    public static <T> void xmlToJsonAndYaml(String xmlData, Class<T> xmlClass) {
+    	try {
+    		
+    		
+	    	InputStream xmlDataStream = 
+	    			new ByteArrayInputStream(xmlData.getBytes(StandardCharsets.UTF_8));
 
-			OpaqueData data = new OpaqueData();
-			JsonNode asciiNode = opaqueNode.get("asciiValue");
-			if (asciiNode != null) {
-				data.setAsciiValue(asciiNode.asText());
+	    	JAXBContext jc = JAXBContext.newInstance(xmlClass);
+	        Unmarshaller unmarshaller = jc.createUnmarshaller();
+	        //TODO: consider VEC or ValidationEventHandler implementation
+	        //ValidationEventCollector vec = new ValidationEventCollector();
+	        unmarshaller.setEventHandler(new DefaultValidationEventHandler());
+//	        obj = (T) unmarshaller.unmarshal(xmlDataStream);
+	        XMLInputFactory xmlInputFactory = XMLInputFactory.newInstance();
+	        XMLEventReader xmlEventReader = xmlInputFactory.createXMLEventReader(xmlDataStream);
+	        JAXBElement<T> element = unmarshaller.unmarshal(xmlEventReader, xmlClass);
+
+	    	T obj = element.getValue();
+	    	
+	    	ByteArrayOutputStream baos = new ByteArrayOutputStream();
+	    	baos.write((".XML"+System.lineSeparator()).getBytes());
+	    	baos.write(("----"+System.lineSeparator()).getBytes());
+	    	String[] lines = xmlData.split(System.getProperty("line.separator"));
+	    	for (String line : lines) {
+				if (line.startsWith(" ")) {
+					line = line.substring(1);
+				}
+				if (!line.startsWith("<?xml ") &&
+						!line.startsWith("<!DOCTYPE ")) {
+					baos.write(line.getBytes());
+				}
 			}
-			JsonNode hexNode = opaqueNode.get("hexValue");
-			if (hexNode != null) {
-				data.setHexValue(DatatypeConverter.parseHexBinary(hexNode.asText()));
-			}
-			return data;
-		}
+	    	baos.write(System.lineSeparator().getBytes());
+	    	baos.write(("----"+System.lineSeparator()).getBytes());
+	    	System.out.println(new String(baos.toByteArray()));
+
+	    	baos.reset();
+	    	baos.write((".JSON"+System.lineSeparator()).getBytes());
+	    	baos.write(("----"+System.lineSeparator()).getBytes());
+	    	xmlObjToJson(obj, baos);
+	    	baos.write(System.lineSeparator().getBytes());
+	    	baos.write(("----"+System.lineSeparator()).getBytes());
+	    	String cls = obj.getClass().getSimpleName();
+	    	String out = new String(baos.toByteArray());
+	    	out = out.replaceAll("\"" + cls + "\"", "\"" + Introspector.decapitalize(cls) + "\"");
+	    	System.out.println(out);
+	    	
+	    	baos.reset();
+	    	baos.write((".YAML"+System.lineSeparator()).getBytes());
+	    	baos.write(("----"+System.lineSeparator()).getBytes());
+	    	xmlObjToYaml(obj, baos);
+	    	baos.write(("----"+System.lineSeparator()).getBytes());
+	    	cls = obj.getClass().getSimpleName();
+	    	out = new String(baos.toByteArray());
+	    	out = out.replaceAll(cls + ":", Introspector.decapitalize(cls) + ":");
+	    	lines = out.split(System.getProperty("line.separator"));
+	    	StringBuffer sb = new StringBuffer();
+	    	for (String line : lines) {
+	    		if (!line.equals("---")) {
+	    			sb.append(line);
+	    			sb.append(System.lineSeparator());
+	    		}
+	    	}
+	    	System.out.println(sb.toString());
+    	}
+    	catch (Exception ex) {
+    		ex.printStackTrace();
+    		
+    	}
+    }
+
+	private static <T> void xmlObjToJson(T obj, OutputStream os) throws IOException, JsonGenerationException, JsonMappingException {
+		ObjectMapper jsonMapper = jacksonMapper.getJsonObjectMapper();
+		jsonMapper.enable(SerializationFeature.WRAP_ROOT_VALUE);
+		jsonMapper.writeValue(os, obj);
 	}
-    
-    private static final class PoliciesTypeJsonDeserializer extends JsonDeserializer<PoliciesType> {
 
-		@Override
-		public PoliciesType deserialize(JsonParser p, DeserializationContext ctxt)
-				throws IOException, JsonProcessingException {
-			ObjectCodec oc = p.getCodec();
-
-			TypeReference<List<Policy>> listTypeRef = new TypeReference<List<Policy>>() {};
-			List<Policy> policies = oc.readValue(p, listTypeRef);
-
-			PoliciesType policiesType = new PoliciesType();
-			policiesType.getPolicyList().addAll(policies);
-			return policiesType;
-		}
-    	
-    }
-    
-    private static final class PoliciesTypeJsonSerializer extends JsonSerializer<PoliciesType> {
-
-		@Override
-		public void serialize(PoliciesType value, JsonGenerator gen, SerializerProvider serializers)
-				throws IOException {
-			List<Policy> policies = value.getPolicyList();
-			if ((policies != null) && !policies.isEmpty()) {
-				gen.writeStartArray();
-				for (Policy policy : policies) {
-					gen.writeObject(policy);
-				}
-				gen.writeEndArray();
-			}
-		}
-    	
-    }
-    
-    private static final class LinksTypeJsonDeserializer extends JsonDeserializer<LinksType> {
-
-		@Override
-		public LinksType deserialize(JsonParser p, DeserializationContext ctxt)
-				throws IOException, JsonProcessingException {
-			ObjectCodec oc = p.getCodec();
-
-			TypeReference<List<Link>> listTypeRef = new TypeReference<List<Link>>() {};
-			List<Link> links = oc.readValue(p, listTypeRef);
-
-			LinksType linksType = new LinksType();
-			linksType.getLinkList().addAll(links);
-			return linksType;
-		}
-    	
-    }
-    
-    private static final class LinksTypeJsonSerializer extends JsonSerializer<LinksType> {
-
-		@Override
-		public void serialize(LinksType value, JsonGenerator gen, SerializerProvider serializers)
-				throws IOException {
-			List<Link> links = value.getLinkList();
-			if ((links != null) && !links.isEmpty()) {
-				gen.writeStartArray();
-				for (Link link : links) {
-					gen.writeObject(link);
-				}
-				gen.writeEndArray();
-			}
-		}
-    	
-    }
-    
-    private static final class FiltersTypeJsonDeserializer extends JsonDeserializer<FiltersType> {
-
-		@Override
-		public FiltersType deserialize(JsonParser p, DeserializationContext ctxt)
-				throws IOException, JsonProcessingException {
-			ObjectCodec oc = p.getCodec();
-
-			TypeReference<List<Filter>> listTypeRef = new TypeReference<List<Filter>>() {};
-			List<Filter> filters = oc.readValue(p, listTypeRef);
-
-			FiltersType filtersType = new FiltersType();
-			filtersType.getFilterList().addAll(filters);
-			return filtersType;
-		}
-    	
-    }
-    
-    private static final class FiltersTypeJsonSerializer extends JsonSerializer<FiltersType> {
-
-		@Override
-		public void serialize(FiltersType value, JsonGenerator gen, SerializerProvider serializers)
-				throws IOException {
-			List<Filter> filters = value.getFilterList();
-			if ((filters != null) && !filters.isEmpty()) {
-				gen.writeStartArray();
-				for (Filter filter : filters) {
-					gen.writeObject(filter);
-				}
-				gen.writeEndArray();
-			}
-		}
-    	
-    }
-    
-    private static final class V4AddressPoolsTypeJsonDeserializer extends JsonDeserializer<V4AddressPoolsType> {
-
-		@Override
-		public V4AddressPoolsType deserialize(JsonParser p, DeserializationContext ctxt)
-				throws IOException, JsonProcessingException {
-			ObjectCodec oc = p.getCodec();
-
-			TypeReference<List<V4AddressPool>> listTypeRef = new TypeReference<List<V4AddressPool>>() {};
-			List<V4AddressPool> pools = oc.readValue(p, listTypeRef);
-
-			V4AddressPoolsType poolsType = new V4AddressPoolsType();
-			poolsType.getPoolList().addAll(pools);
-			return poolsType;
-		}
-    	
-    }
-    
-    private static final class V4AddressPoolsTypeJsonSerializer extends JsonSerializer<V4AddressPoolsType> {
-
-		@Override
-		public void serialize(V4AddressPoolsType value, JsonGenerator gen, SerializerProvider serializers)
-				throws IOException {
-			List<V4AddressPool> pools = value.getPoolList();
-			if ((pools != null) && !pools.isEmpty()) {
-				gen.writeStartArray();
-				for (V4AddressPool pool : pools) {
-					gen.writeObject(pool);
-				}
-				gen.writeEndArray();
-			}
-		}
-    	
-    }
-    
-    private static final class V6AddressPoolsTypeJsonDeserializer extends JsonDeserializer<V6AddressPoolsType> {
-
-		@Override
-		public V6AddressPoolsType deserialize(JsonParser p, DeserializationContext ctxt)
-				throws IOException, JsonProcessingException {
-			ObjectCodec oc = p.getCodec();
-
-			TypeReference<List<V6AddressPool>> listTypeRef = new TypeReference<List<V6AddressPool>>() {};
-			List<V6AddressPool> pools = oc.readValue(p, listTypeRef);
-
-			V6AddressPoolsType poolsType = new V6AddressPoolsType();
-			poolsType.getPoolList().addAll(pools);
-			return poolsType;
-		}
-    	
-    }
-    
-    private static final class V6AddressPoolsTypeJsonSerializer extends JsonSerializer<V6AddressPoolsType> {
-
-		@Override
-		public void serialize(V6AddressPoolsType value, JsonGenerator gen, SerializerProvider serializers)
-				throws IOException {
-			List<V6AddressPool> pools = value.getPoolList();
-			if ((pools != null) && !pools.isEmpty()) {
-				gen.writeStartArray();
-				for (V6AddressPool pool : pools) {
-					gen.writeObject(pool);
-				}
-				gen.writeEndArray();
-			}
-		}
-    	
-    }
-    
-    private static final class V6PrefixPoolsTypeJsonDeserializer extends JsonDeserializer<V6PrefixPoolsType> {
-
-		@Override
-		public V6PrefixPoolsType deserialize(JsonParser p, DeserializationContext ctxt)
-				throws IOException, JsonProcessingException {
-			ObjectCodec oc = p.getCodec();
-
-			TypeReference<List<V6PrefixPool>> listTypeRef = new TypeReference<List<V6PrefixPool>>() {};
-			List<V6PrefixPool> pools = oc.readValue(p, listTypeRef);
-
-			V6PrefixPoolsType poolsType = new V6PrefixPoolsType();
-			poolsType.getPoolList().addAll(pools);
-			return poolsType;
-		}
-    	
-    }
-    
-    private static final class V6PrefixPoolsTypeJsonSerializer extends JsonSerializer<V6PrefixPoolsType> {
-
-		@Override
-		public void serialize(V6PrefixPoolsType value, JsonGenerator gen, SerializerProvider serializers)
-				throws IOException {
-			List<V6PrefixPool> pools = value.getPoolList();
-			if ((pools != null) && !pools.isEmpty()) {
-				gen.writeStartArray();
-				for (V6PrefixPool pool : pools) {
-					gen.writeObject(pool);
-				}
-				gen.writeEndArray();
-			}
-		}
-    	
-    }
+	private static <T> void xmlObjToYaml(T obj, OutputStream os) throws IOException, JsonGenerationException, JsonMappingException {
+		ObjectMapper yamlMapper = jacksonMapper.getYamlObjectMapper();
+		yamlMapper.enable(SerializationFeature.WRAP_ROOT_VALUE);
+		yamlMapper.writeValue(os, obj);
+	}
 
     /**
      * Utility CLI to convert configs from one format to another
      * @param args
      */
     public static void main(String[] args) {
+    	
 		if (args.length != 2) {
 			System.err.println("Usage: DhcpServerConfig configFileIn configFileOut");
 			System.exit(1);
 		}
 		try {
-			convertConfig(args[0], args[1]);
+			DhcpServerConfiguration instance = DhcpServerConfiguration.getInstance();
+			instance.convertConfig(args[0], args[1]);
 		}
 		catch (Exception ex) {
 			ex.printStackTrace();
 		}
+    	
+    	
+    	/*
+    	String xml =
+    			"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n" + 
+    			"<!DOCTYPE xml>\r\n" +
+    			" <v6PrefixBindings>\r\n" + 
+    			"   <bindingList>\r\n" + 
+    			"     <prefix>2001:db8:1::</prefix>\r\n" + 
+    			"     <prefixLength>64</prefixLength>\r\n" + 
+    			"     <!-- For DHCPv6, clients do not send a MAC address,\r\n" + 
+    			"          therefore, the DUID can be used for the binding. -->\r\n" + 
+    			"     <duid>\r\n" + 
+    			"       <hexValue>0a1b2c3d4e5f</hexValue>\r\n" + 
+    			"     </duid>\r\n" + 
+//    			"     ...\r\n" + 
+    			"   </bindingList>\r\n" + 
+//    			"   ...\r\n" + 
+    			" </v6PrefixBindings>\r\n" 
+    			;
+    	xmlToJsonAndYaml(xml, V6PrefixBindingsType.class);
+		*/
+    	
 	}
 }

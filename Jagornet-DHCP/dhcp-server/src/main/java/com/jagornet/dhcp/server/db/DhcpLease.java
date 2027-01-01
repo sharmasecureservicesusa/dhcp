@@ -1,39 +1,22 @@
 /*
- * Copyright 2009-2014 Jagornet Technologies, LLC.  All Rights Reserved.
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
  *
- * This software is the proprietary information of Jagornet Technologies, LLC. 
- * Use is subject to license terms.
- *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-/*
- *   This file DhcpLease.java is part of Jagornet DHCP.
- *
- *   Jagornet DHCP is free software: you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published by
- *   the Free Software Foundation, either version 3 of the License, or
- *   (at your option) any later version.
- *
- *   Jagornet DHCP is distributed in the hope that it will be useful,
- *   but WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *   GNU General Public License for more details.
- *
- *   You should have received a copy of the GNU General Public License
- *   along with Jagornet DHCP.  If not, see <http://www.gnu.org/licenses/>.
- *
- */
 package com.jagornet.dhcp.server.db;
 
 import java.io.IOException;
 import java.io.Reader;
 import java.net.InetAddress;
-import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Date;
 
+import com.jagornet.dhcp.core.option.base.DhcpOption;
 import com.jagornet.dhcp.core.util.Util;
 
 /**
@@ -283,6 +266,19 @@ public class DhcpLease implements Cloneable
 	public void setDhcpOptions(Collection<DhcpOption> dhcpOptions) {
 		this.dhcpOptions = dhcpOptions;
 	}
+	
+	/**
+	 * Adds the hcp option.
+	 *
+	 * @param dhcpOption the dhcp option
+	 */
+	public void addDhcpOption(DhcpOption dhcpOption) {
+		if (dhcpOptions == null) {			
+			//TODO: consider a Set?
+			dhcpOptions = new ArrayList<>();
+		}
+		dhcpOptions.add(dhcpOption);
+	}
 
 	
 	/**
@@ -312,7 +308,7 @@ public class DhcpLease implements Cloneable
 	public void addIaDhcpOption(DhcpOption iaDhcpOption) {
 		if (iaDhcpOptions == null) {			
 			//TODO: consider a Set?
-			iaDhcpOptions = new ArrayList<DhcpOption>();
+			iaDhcpOptions = new ArrayList<>();
 		}
 		iaDhcpOptions.add(iaDhcpOption);
 	}
@@ -345,7 +341,7 @@ public class DhcpLease implements Cloneable
 	public void addIaAddrDhcpOption(DhcpOption iaDhcpOption) {
 		if (iaAddrDhcpOptions == null) {			
 			//TODO: consider a Set?
-			iaAddrDhcpOptions = new ArrayList<DhcpOption>();
+			iaAddrDhcpOptions = new ArrayList<>();
 		}
 		iaAddrDhcpOptions.add(iaDhcpOption);
 	}
@@ -360,40 +356,27 @@ public class DhcpLease implements Cloneable
 		return ((Util.compareInetAddrs(getIpAddress(), startAddr) >= 0) &&
 				(Util.compareInetAddrs(getIpAddress(), endAddr) <= 0));		
 	}
-	
-	/* (non-Javadoc)
-	 * @see java.lang.Object#hashCode()
-	 */
+
 	@Override
 	public int hashCode() {
 		final int prime = 31;
 		int result = 1;
+		result = prime * result + ((dhcpOptions == null) ? 0 : dhcpOptions.hashCode());
 		result = prime * result + Arrays.hashCode(duid);
-		result = prime
-				* result
-				+ ((iaAddrDhcpOptions == null) ? 0 : iaAddrDhcpOptions
-						.hashCode());
-		result = prime * result
-				+ ((iaDhcpOptions == null) ? 0 : iaDhcpOptions.hashCode());
+		result = prime * result + haPeerState;
+		result = prime * result + ((iaAddrDhcpOptions == null) ? 0 : iaAddrDhcpOptions.hashCode());
+		result = prime * result + ((iaDhcpOptions == null) ? 0 : iaDhcpOptions.hashCode());
 		result = prime * result + (int) (iaid ^ (iaid >>> 32));
 		result = prime * result + iatype;
-		result = prime * result
-				+ ((ipAddress == null) ? 0 : ipAddress.hashCode());
-		result = prime
-				* result
-				+ ((preferredEndTime == null) ? 0 : preferredEndTime.hashCode());
-		result = prime * result
-				+ ((startTime == null) ? 0 : startTime.hashCode());
+		result = prime * result + ((ipAddress == null) ? 0 : ipAddress.hashCode());
+		result = prime * result + ((preferredEndTime == null) ? 0 : preferredEndTime.hashCode());
+		result = prime * result + prefixLength;
+		result = prime * result + ((startTime == null) ? 0 : startTime.hashCode());
 		result = prime * result + state;
-		result = prime * result + haPeerState;
-		result = prime * result
-				+ ((validEndTime == null) ? 0 : validEndTime.hashCode());
+		result = prime * result + ((validEndTime == null) ? 0 : validEndTime.hashCode());
 		return result;
 	}
 
-	/* (non-Javadoc)
-	 * @see java.lang.Object#equals(java.lang.Object)
-	 */
 	@Override
 	public boolean equals(Object obj) {
 		if (this == obj)
@@ -403,18 +386,46 @@ public class DhcpLease implements Cloneable
 		if (getClass() != obj.getClass())
 			return false;
 		DhcpLease other = (DhcpLease) obj;
+		if (dhcpOptions == null) {
+			if (other.dhcpOptions != null)
+				return false;
+// we have to roll our own equals because straight compare of
+// Map$Values does not operate correctly against an ArrayList
+//		} else if (!dhcpOptions.equals(other.dhcpOptions))
+		} else if (other.dhcpOptions == null) {
+			return false;
+		} else if (!(dhcpOptions.containsAll(other.dhcpOptions) && 
+					 other.dhcpOptions.containsAll(dhcpOptions))) {
+			return false;
+		}
 		if (!Arrays.equals(duid, other.duid))
+			return false;
+		if (haPeerState != other.haPeerState)
 			return false;
 		if (iaAddrDhcpOptions == null) {
 			if (other.iaAddrDhcpOptions != null)
 				return false;
-		} else if (!iaAddrDhcpOptions.equals(other.iaAddrDhcpOptions))
+//		} else if (!iaAddrDhcpOptions.equals(other.iaAddrDhcpOptions))
+		} else if (other.iaAddrDhcpOptions == null) {
 			return false;
+		} else if (iaAddrDhcpOptions.size() != other.iaAddrDhcpOptions.size()) {
+			return false;
+		} else if (!(iaAddrDhcpOptions.containsAll(other.iaAddrDhcpOptions) && 
+					 other.iaAddrDhcpOptions.containsAll(iaAddrDhcpOptions))) {
+			return false;
+		}
 		if (iaDhcpOptions == null) {
 			if (other.iaDhcpOptions != null)
 				return false;
-		} else if (!iaDhcpOptions.equals(other.iaDhcpOptions))
+//		} else if (!iaDhcpOptions.equals(other.iaDhcpOptions))
+		} else if (other.iaDhcpOptions == null) {
 			return false;
+		} else if (iaDhcpOptions.size() != other.iaDhcpOptions.size()) {
+			return false;
+		} else if (!(iaDhcpOptions.containsAll(other.iaDhcpOptions) && 
+					 other.iaDhcpOptions.containsAll(iaDhcpOptions))) {
+			return false;
+		}
 		if (iaid != other.iaid)
 			return false;
 		if (iatype != other.iatype)
@@ -429,14 +440,14 @@ public class DhcpLease implements Cloneable
 				return false;
 		} else if (!preferredEndTime.equals(other.preferredEndTime))
 			return false;
+		if (prefixLength != other.prefixLength)
+			return false;
 		if (startTime == null) {
 			if (other.startTime != null)
 				return false;
 		} else if (!startTime.equals(other.startTime))
 			return false;
 		if (state != other.state)
-			return false;
-		if (haPeerState != other.haPeerState)
 			return false;
 		if (validEndTime == null) {
 			if (other.validEndTime != null)
@@ -451,47 +462,31 @@ public class DhcpLease implements Cloneable
 	 */
 	@Override
 	public String toString() {
-		return "DhcpLease [ipAddress=" + ipAddress.getHostAddress() + 
-				", duid=" + Util.toHexString(duid) + 
-				", iatype=" + iatype + 
-				", iaid=" + iaid + 
-				", state=" + state + 
-				", haPeerState=" + haPeerState + 
-				", startTime=" + 
+		return "DhcpLease:" + 
+				System.lineSeparator() +
+				"ipAddress=" + ipAddress.getHostAddress() +
+				" duid=" + Util.toHexString(duid) + 
+				" iatype=" + iatype + 
+				" iaid=" + iaid + 
+				" state=" + state + 
+				" haPeerState=" + haPeerState + 
+				System.lineSeparator() +
+				"startTime=" + 
 					(startTime == null ? "" : Util.GMT_DATEFORMAT.format(startTime)) +
-				", preferredEndTime=" + 
+				" preferredEndTime=" + 
 					(preferredEndTime == null ? "" : Util.GMT_DATEFORMAT.format(preferredEndTime)) +
-				", validEndTime=" +  
+				" validEndTime=" +  
 					(validEndTime == null ? "" : Util.GMT_DATEFORMAT.format(validEndTime)) +
-				", dhcpOptions=" + dhcpOptions + 
-				", iaDhcpOptions=" + iaDhcpOptions + 
-				", iaAddrDhcpOptions=" + iaAddrDhcpOptions + "]";
+				System.lineSeparator() +
+				"dhcpOptions=" + dhcpOptions + 
+				System.lineSeparator() +
+				"iaDhcpOptions=" + iaDhcpOptions + 
+				System.lineSeparator() +
+				"iaAddrDhcpOptions=" + iaAddrDhcpOptions;
 	}
-	
+
 	public String toJson() {
-		return "{ "+
-				"'ipAddress':'" + ipAddress.getHostAddress() + "', " +
-				"'duid':'" + Util.toHexString(duid) + "', " + 
-				"'iatype':'" + iatype + "', " +
-				"'iaid':'" + iaid + "', " +
-				"'state':'" + state + "', " + 
-				"'haPeerState':'" + haPeerState + "', " + 
-				"'startTime':'" + 
-					(startTime == null ? "" : startTime.getTime()) + "', " +
-				"'preferredEndTime':'" + 
-					(preferredEndTime == null ? "" : preferredEndTime.getTime()) + "', " + 
-				"'validEndTime':'" + 
-					(validEndTime == null ? "" : validEndTime.getTime()) + "', " +
-				"'dhcpOptions':'" + 
-					(dhcpOptions == null ? "" : 
-						 Util.toHexString(LeaseManager.encodeOptions(dhcpOptions))) +	"', " +
-				"'iaDhcpOptions':'" + 
-					(iaDhcpOptions == null ? "" : 
-						 Util.toHexString(LeaseManager.encodeOptions(iaDhcpOptions))) +	"', " +
-				"'iaAddrDhcpOptions':'" + 
-					(iaAddrDhcpOptions == null ? "" : 
-						 Util.toHexString(LeaseManager.encodeOptions(iaAddrDhcpOptions))) +	"', " +
-				"}";
+		return DhcpLeaseUtil.dhcpLeaseToJson(this);
 	}
 	
 	public static DhcpLease fromJson(Reader reader) throws IOException {
@@ -504,58 +499,7 @@ public class DhcpLease implements Cloneable
 	}
 	
 	public static DhcpLease fromJson(String json) {
-		InetAddress ipAddress = null;
-		try {
-			ipAddress = InetAddress.getByName(getJsonAttrValue(json, "ipAddress"));
-		}
-		catch (UnknownHostException ex) {
-			// this will be caught by ApplicationExceptionMapper
-			throw new RuntimeException(ex);
-		}
-		DhcpLease dhcpLease = new DhcpLease();
-		try {
-			dhcpLease.setIpAddress(ipAddress);
-			dhcpLease.setDuid(Util.fromHexString(getJsonAttrValue(json, "duid")));
-			dhcpLease.setIatype(Byte.parseByte(getJsonAttrValue(json, "iatype")));
-			dhcpLease.setIaid(Long.parseLong(getJsonAttrValue(json, "iaid")));
-			dhcpLease.setState(Byte.parseByte(getJsonAttrValue(json, "state")));
-			dhcpLease.setHaPeerState(Byte.parseByte(getJsonAttrValue(json, "haPeerState")));
-			String time = getJsonAttrValue(json, "startTime");
-			if ((time != null) && !time.isEmpty()) {
-				dhcpLease.setStartTime(new Date(Long.parseLong(time)));
-			}
-			time = getJsonAttrValue(json, "preferredEndTime");
-			if ((time != null) && !time.isEmpty()) {
-				dhcpLease.setPreferredEndTime(new Date(Long.parseLong(time)));
-			}
-			time = getJsonAttrValue(json, "validEndTime");
-			if ((time != null) && !time.isEmpty()) {
-				dhcpLease.setValidEndTime(new Date(Long.parseLong(time)));
-			}
-			dhcpLease.setDhcpOptions(
-					LeaseManager.decodeOptions(Util.fromHexString(getJsonAttrValue(json, "dhcpOptions"))));
-			dhcpLease.setIaDhcpOptions(
-					LeaseManager.decodeOptions(Util.fromHexString(getJsonAttrValue(json, "iaDhcpOptions"))));
-			dhcpLease.setIaAddrDhcpOptions(
-					LeaseManager.decodeOptions(Util.fromHexString(getJsonAttrValue(json, "iaAddrDhcpOptions"))));
-			return dhcpLease;
-		}
-		catch (Exception ex) {
-			ex.printStackTrace();
-		}
-		return null;
-	}
-	
-	private static String getJsonAttrValue(String json, String attr) {
-		String key = "'" + attr + "'" + ":'";
-		int p = json.indexOf(key);
-		if (p >= 0) {
-			p = p + key.length();
-			if (json.length() > p) {
-				return json.substring(p, json.indexOf("'", p));
-			}
-		}
-		return null;
+		return DhcpLeaseUtil.jsonToDhcpLease(json);
 	}
 	
 	@Override

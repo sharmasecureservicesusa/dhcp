@@ -1,28 +1,11 @@
 /*
- * Copyright 2009-2014 Jagornet Technologies, LLC.  All Rights Reserved.
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
  *
- * This software is the proprietary information of Jagornet Technologies, LLC. 
- * Use is subject to license terms.
- *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-/*
- *   This file DhcpV4RequestProcessor.java is part of Jagornet DHCP.
- *
- *   Jagornet DHCP is free software: you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published by
- *   the Free Software Foundation, either version 3 of the License, or
- *   (at your option) any later version.
- *
- *   Jagornet DHCP is distributed in the hope that it will be useful,
- *   but WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *   GNU General Public License for more details.
- *
- *   You should have received a copy of the GNU General Public License
- *   along with Jagornet DHCP.  If not, see <http://www.gnu.org/licenses/>.
- *
- */
 package com.jagornet.dhcp.server.request;
 
 import java.net.InetAddress;
@@ -117,11 +100,21 @@ public class DhcpV4RequestProcessor extends BaseDhcpV4Processor
         	}
         	if (type == RequestType.Request_Selecting) {
                 String requestedServerId = requestedServerIdOption.getIpAddress();
-                String myServerId = dhcpV4ServerIdOption.getIpAddress();
-                if (!myServerId.equals(requestedServerId)) {
+                DhcpV4ServerIdOption myServerIdOpt = getDhcpV4ServerIdOption();
+                String myServerId = (myServerIdOpt != null) ? myServerIdOpt.getIpAddress() : null;
+                boolean match = (myServerId != null) && myServerId.equals(requestedServerId);
+                if (!match) {
+                    InetAddress overrideAddr = getServerIdOverride(requestMsg);
+                    if ((overrideAddr != null) && overrideAddr.getHostAddress().equals(requestedServerId)) {
+                        match = true;
+                        log.info("Accepting " + type + " message: requested ServerId matches RFC 5107 override address: " + 
+                                requestedServerId);
+                    }
+                }
+                if (!match) {
                     log.warn("Ignoring " + type + " message: " +
                              "Requested ServerId: " + requestedServerIdOption +
-                             " My ServerId: " + dhcpV4ServerIdOption);
+                             " My ServerId: " + myServerIdOpt);
                     return false;
                 }
         	}
@@ -144,12 +137,12 @@ public class DhcpV4RequestProcessor extends BaseDhcpV4Processor
     public boolean process()
     {
 		boolean sendReply = true;
-		byte chAddr[] = requestMsg.getChAddr();
+		byte[] clientId = requestMsg.getClientId();
 		
 		V4AddrBindingManager bindingMgr = dhcpServerConfig.getV4AddrBindingMgr();
 		if (bindingMgr != null) {
 			log.info("Processing " + type +
-					 " from chAddr=" + Util.toHexString(chAddr) +
+					 " from clientId=" + Util.toHexString(clientId) +
 					 " ciAddr=" + requestMsg.getCiAddr().getHostAddress() +
 					 " requestedIpAddrOption=" + requestedIpAddrOption);
 
@@ -160,23 +153,23 @@ public class DhcpV4RequestProcessor extends BaseDhcpV4Processor
     		}
     		else {
     			Binding binding = bindingMgr.findCurrentBinding(clientLink, 
-    															chAddr, requestMsg);
+    					clientId, requestMsg);
 				if (binding != null) {
 					binding = bindingMgr.updateBinding(binding, clientLink, 
-							chAddr, requestMsg, IdentityAssoc.LEASED);
+							clientId, requestMsg, IdentityAssoc.LEASED);
 					if (binding != null) {
 						addBindingToReply(clientLink, binding);
 						bindings.add(binding);
 					}
 					else {
 						log.error("Failed to update binding for client: " + 
-								Util.toHexString(chAddr));
+								Util.toHexString(clientId));
 						sendReply = false;
 					}
 				}
 				else {
 					log.error("No Binding available for client: " + 
-							Util.toHexString(chAddr));
+							Util.toHexString(clientId));
 					sendReply = false;
 				}
 			}

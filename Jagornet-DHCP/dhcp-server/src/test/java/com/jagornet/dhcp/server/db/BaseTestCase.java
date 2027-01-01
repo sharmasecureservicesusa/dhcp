@@ -1,28 +1,11 @@
 /*
- * Copyright 2009-2014 Jagornet Technologies, LLC.  All Rights Reserved.
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
  *
- * This software is the proprietary information of Jagornet Technologies, LLC. 
- * Use is subject to license terms.
- *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-/*
- *   This file BaseTestCase.java is part of Jagornet DHCP.
- *
- *   Jagornet DHCP is free software: you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published by
- *   the Free Software Foundation, either version 3 of the License, or
- *   (at your option) any later version.
- *
- *   Jagornet DHCP is distributed in the hope that it will be useful,
- *   but WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *   GNU General Public License for more details.
- *
- *   You should have received a copy of the GNU General Public License
- *   along with Jagornet DHCP.  If not, see <http://www.gnu.org/licenses/>.
- *
- */
 package com.jagornet.dhcp.server.db;
 
 import java.io.File;
@@ -89,7 +72,7 @@ public abstract class BaseTestCase
 			config = DhcpServerConfiguration.getInstance();
 			config.init(configFilename);
 
-			DhcpServerPolicies.setProperty(Property.DATABASE_SCHEMA_TYTPE, schemaType);
+			DhcpServerPolicies.setProperty(Property.DATABASE_SCHEMA_TYPE, schemaType);
 			DhcpServerPolicies.setProperty(Property.DATABASE_SCHEMA_VERSION, Integer.toString(schemaVersion));		
 			if (schemaType.contains("derby")) {
 				File dbDerby = new File("db/derby");
@@ -97,6 +80,11 @@ public abstract class BaseTestCase
 					// start with a fresh database
 					System.out.println("Cleaning " + dbDerby + "...");
 					FileUtils.cleanDirectory(dbDerby);
+				}
+				File dbJdbcDerby = new File("db/jdbc-derby");
+				if (dbJdbcDerby.exists() && dbJdbcDerby.isDirectory()) {
+					System.out.println("Cleaning " + dbJdbcDerby + "...");
+					FileUtils.cleanDirectory(dbJdbcDerby);
 				}
 			}
 			else if (schemaType.contains("h2")) {
@@ -106,6 +94,11 @@ public abstract class BaseTestCase
 					System.out.println("Cleaning " + dbH2 + "...");
 					FileUtils.cleanDirectory(dbH2);
 				}
+				File dbJdbcH2 = new File("db/jdbc-h2");
+				if (dbJdbcH2.exists() && dbJdbcH2.isDirectory()) {
+					System.out.println("Cleaning " + dbJdbcH2 + "...");
+					FileUtils.cleanDirectory(dbJdbcH2);
+				}
 			}
 			else if (schemaType.contains("sqlite")) {
 				File dbSqlite = new File("db/sqlite");
@@ -114,13 +107,10 @@ public abstract class BaseTestCase
 					System.out.println("Cleaning " + dbSqlite + "...");
 					FileUtils.cleanDirectory(dbSqlite);
 				}
-			}
-			else if (schemaType.contains("file")) {
-				File dbFiles = new File("db/fileleases");
-				if (dbFiles.exists() && dbFiles.isDirectory()) {
-					// start with a fresh database
-					System.out.println("Cleaning " + dbFiles + "...");
-					FileUtils.cleanDirectory(dbFiles);
+				File dbJdbcSqlite = new File("db/jdbc-sqlite");
+				if (dbJdbcSqlite.exists() && dbJdbcSqlite.isDirectory()) {
+					System.out.println("Cleaning " + dbJdbcSqlite + "...");
+					FileUtils.cleanDirectory(dbJdbcSqlite);
 				}
 			}
 			String[] appContext = JagornetDhcpServer.getAppContextFiles(schemaType, schemaVersion);
@@ -174,7 +164,7 @@ public abstract class BaseTestCase
 		if (bindingMgr != null) {
 			bindingMgr.close();
 		}
-		String schemaType = DhcpServerPolicies.globalPolicy(Property.DATABASE_SCHEMA_TYTPE);
+		String schemaType = DhcpServerPolicies.globalPolicy(Property.DATABASE_SCHEMA_TYPE);
 		if (schemaType.contains("derby")) {	
 			try {
 				DriverManager.getConnection("jdbc:derby:;shutdown=true");

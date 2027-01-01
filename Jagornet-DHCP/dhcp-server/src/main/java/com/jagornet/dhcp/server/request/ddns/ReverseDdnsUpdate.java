@@ -1,28 +1,11 @@
 /*
- * Copyright 2009-2014 Jagornet Technologies, LLC.  All Rights Reserved.
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
  *
- * This software is the proprietary information of Jagornet Technologies, LLC. 
- * Use is subject to license terms.
- *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-/*
- *   This file ReverseDdnsUpdate.java is part of Jagornet DHCP.
- *
- *   Jagornet DHCP is free software: you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published by
- *   the Free Software Foundation, either version 3 of the License, or
- *   (at your option) any later version.
- *
- *   Jagornet DHCP is distributed in the hope that it will be useful,
- *   but WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *   GNU General Public License for more details.
- *
- *   You should have received a copy of the GNU General Public License
- *   along with Jagornet DHCP.  If not, see <http://www.gnu.org/licenses/>.
- *
- */
 package com.jagornet.dhcp.server.request.ddns;
 
 import java.io.IOException;
@@ -71,7 +54,7 @@ public class ReverseDdnsUpdate extends DdnsUpdate
 	/* (non-Javadoc)
 	 * @see com.jagornet.dhcpv6.server.request.ddns.DdnsUpdate#sendAdd()
 	 */
-	public boolean sendAdd() throws TextParseException, IOException
+	public boolean sendAdd() throws IOException
 	{
 		boolean rc = false;
 		
@@ -80,7 +63,8 @@ public class ReverseDdnsUpdate extends DdnsUpdate
 		String revIp = buildReverseIpString();
 		
 		Name owner = new Name(revIp.toString());
-		PTRRecord ptr = new PTRRecord(owner, DClass.IN, ttl, new Name(fqdn));
+		Name fqdnName = new Name(fqdn.endsWith(".") ? fqdn : fqdn + ".");
+		PTRRecord ptr = new PTRRecord(owner, DClass.IN, ttl, fqdnName);
 		
 		Name _zone = buildZoneName(revIp);
 		
@@ -111,7 +95,7 @@ public class ReverseDdnsUpdate extends DdnsUpdate
 	/* (non-Javadoc)
 	 * @see com.jagornet.dhcpv6.server.request.ddns.DdnsUpdate#sendDelete()
 	 */
-	public boolean sendDelete() throws TextParseException, IOException
+	public boolean sendDelete() throws IOException
 	{
 		boolean rc = false;
 		
@@ -120,7 +104,8 @@ public class ReverseDdnsUpdate extends DdnsUpdate
 		String revIp = buildReverseIpString();
 		
 		Name owner = new Name(revIp);
-		PTRRecord ptr = new PTRRecord(owner, DClass.IN, 0, new Name(fqdn));
+		Name fqdnName = new Name(fqdn.endsWith(".") ? fqdn : fqdn + ".");
+		PTRRecord ptr = new PTRRecord(owner, DClass.IN, 0, fqdnName);
 		
 		Name _zone = buildZoneName(revIp);
 		
@@ -197,6 +182,17 @@ public class ReverseDdnsUpdate extends DdnsUpdate
 	}
 	
 	/**
+	 * Builds the zone name using the address reverse IP string.
+	 *
+	 * @return the zone Name
+	 * @throws TextParseException
+	 */
+	public Name buildZoneName() throws TextParseException
+	{
+		return buildZoneName(buildReverseIpString());
+	}
+
+	/**
 	 * Builds the zone name.
 	 * 
 	 * @param revIp the rev ip
@@ -205,11 +201,11 @@ public class ReverseDdnsUpdate extends DdnsUpdate
 	 * 
 	 * @throws TextParseException the text parse exception
 	 */
-	private Name buildZoneName(String revIp) throws TextParseException
+	public Name buildZoneName(String revIp) throws TextParseException
 	{
 		Name _zone = null;
 		if (zone != null) {
-			_zone = new Name(zone);
+			_zone = new Name(zone.endsWith(".") ? zone : zone + ".");
 		}
 		else {
 			if (inetAddr instanceof Inet6Address) {

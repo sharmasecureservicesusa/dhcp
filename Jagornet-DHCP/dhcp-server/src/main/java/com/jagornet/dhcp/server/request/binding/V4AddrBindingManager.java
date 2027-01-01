@@ -1,28 +1,11 @@
 /*
- * Copyright 2009-2014 Jagornet Technologies, LLC.  All Rights Reserved.
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
  *
- * This software is the proprietary information of Jagornet Technologies, LLC. 
- * Use is subject to license terms.
- *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-/*
- *   This file V4AddrBindingManager.java is part of Jagornet DHCP.
- *
- *   Jagornet DHCP is free software: you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published by
- *   the Free Software Foundation, either version 3 of the License, or
- *   (at your option) any later version.
- *
- *   Jagornet DHCP is distributed in the hope that it will be useful,
- *   but WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *   GNU General Public License for more details.
- *
- *   You should have received a copy of the GNU General Public License
- *   along with Jagornet DHCP.  If not, see <http://www.gnu.org/licenses/>.
- *
- */
 package com.jagornet.dhcp.server.request.binding;
 
 import com.jagornet.dhcp.core.message.DhcpMessage;
@@ -37,7 +20,7 @@ import com.jagornet.dhcp.server.db.IdentityAssoc;
  * 
  * @author A. Gregory Rabil
  */
-public interface V4AddrBindingManager extends StaticBindingManager
+public interface V4AddrBindingManager
 {
 	/**
 	 * Initialize the manager.
@@ -55,7 +38,7 @@ public interface V4AddrBindingManager extends StaticBindingManager
 	 * 
 	 * @return the binding
 	 */
-	public Binding findCurrentBinding(DhcpLink clientLink, byte[] macAddr, 
+	public Binding findCurrentBinding(DhcpLink clientLink, byte[] clientId, 
 			DhcpMessage requestMsg);
 	
 	/**
@@ -68,7 +51,7 @@ public interface V4AddrBindingManager extends StaticBindingManager
 	 * 
 	 * @return the binding
 	 */
-	public Binding createDiscoverBinding(DhcpLink clientLink, byte[] macAddr, 
+	public Binding createDiscoverBinding(DhcpLink clientLink, byte[] clientId, 
 			DhcpMessage requestMsg, byte state);
 
 	/**
@@ -83,7 +66,7 @@ public interface V4AddrBindingManager extends StaticBindingManager
 	 * @return the binding
 	 */
 	public Binding updateBinding(Binding binding, DhcpLink clientLink, 
-			byte[] macAddr, DhcpMessage requestMsg, byte state);
+			byte[] clientId, DhcpMessage requestMsg, byte state);
 
 	/**
 	 * Release ia address.

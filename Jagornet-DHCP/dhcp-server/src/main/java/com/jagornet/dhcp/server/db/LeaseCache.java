@@ -1,3 +1,11 @@
+/*
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
 package com.jagornet.dhcp.server.db;
 
 import java.net.InetAddress;
@@ -17,11 +25,11 @@ public class LeaseCache {
 	
 	private static Logger log = LoggerFactory.getLogger(LeaseCache.class);
 
-	private Map<InetAddress, DhcpLease> leaseCache;
+	private Map<InetAddress, DhcpLease> cache;
 	
 	public LeaseCache(int cacheSize) {
 		log.info("Creating Lease cache size=" + cacheSize);
-		leaseCache = Collections.synchronizedMap(
+		cache = Collections.synchronizedMap(
 				new LinkedHashMap<InetAddress, DhcpLease>(16, 0.75f, true) {
 					private static final long serialVersionUID = 1L;
 					@Override
@@ -34,28 +42,28 @@ public class LeaseCache {
 	}
 	
 	public void clear() {
-		leaseCache.clear();
+		cache.clear();
 	}
 	
 	public void putLease(DhcpLease lease) {
-		leaseCache.put(lease.getIpAddress(), lease);
+		cache.put(lease.getIpAddress(), lease);
 	}
 	
 	public DhcpLease getLease(InetAddress inetAddr) {
-		return leaseCache.get(inetAddr);
+		return cache.get(inetAddr);
 	}
 	
 	public DhcpLease removeLease(InetAddress inetAddr) {
-		return leaseCache.remove(inetAddr);
+		return cache.remove(inetAddr);
 	}
 	
 	public Collection<DhcpLease> getAllLeases() {
-		return leaseCache.values();
+		return cache.values();
 	}
 	
 	public List<DhcpLease> expiredLeases(byte iatype) {
 		long now = new Date().getTime();
-		return leaseCache.values().stream()
+		return cache.values().stream()
 			.filter(l -> 
 				(l.getIatype() == iatype) && 
 				(l.getState() != IaAddress.RESERVED) &&

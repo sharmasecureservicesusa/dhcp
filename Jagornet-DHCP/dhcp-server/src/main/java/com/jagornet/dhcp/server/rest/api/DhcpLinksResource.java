@@ -1,11 +1,19 @@
+/*
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
 package com.jagornet.dhcp.server.rest.api;
 
-import javax.ws.rs.GET;
-import javax.ws.rs.Path;
-import javax.ws.rs.PathParam;
-import javax.ws.rs.Produces;
-import javax.ws.rs.core.MediaType;
-import javax.ws.rs.core.Response;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -42,7 +50,7 @@ public class DhcpLinksResource {
 				Subnet subnet = new Subnet(s[0], s[1]);
 				DhcpLink.State state = service.getLinkState(subnet);
 				if (state != null) {
-					return Response.ok(state).build();
+					return Response.ok(state.toString()).build();
 				}
 				else {
 					return Response

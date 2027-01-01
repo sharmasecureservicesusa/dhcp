@@ -1,28 +1,11 @@
 /*
- * Copyright 2009-2014 Jagornet Technologies, LLC.  All Rights Reserved.
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
  *
- * This software is the proprietary information of Jagornet Technologies, LLC. 
- * Use is subject to license terms.
- *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-/*
- *   This file DhcpV6ConfigOptions.java is part of Jagornet DHCP.
- *
- *   Jagornet DHCP is free software: you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published by
- *   the Free Software Foundation, either version 3 of the License, or
- *   (at your option) any later version.
- *
- *   Jagornet DHCP is distributed in the hope that it will be useful,
- *   but WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *   GNU General Public License for more details.
- *
- *   You should have received a copy of the GNU General Public License
- *   along with Jagornet DHCP.  If not, see <http://www.gnu.org/licenses/>.
- *
- */
 package com.jagornet.dhcp.server.config;
 
 import java.util.ArrayList;
@@ -87,7 +70,7 @@ public class DhcpV6ConfigOptions
 	protected V6ConfigOptionsType configOptions;
 	
 	/** The option map. */
-	protected Map<Integer, DhcpOption> optionMap = new TreeMap<Integer, DhcpOption>();
+	protected Map<Integer, DhcpOption> optionMap = new TreeMap<>();
 	
 	
 	/**
@@ -158,10 +141,10 @@ public class DhcpV6ConfigOptions
 			V6GeoconfCivicOption geoconfCivicOption = configOptions.getV6GeoconfCivicOption();
 			if (geoconfCivicOption != null) {
 				List<CivicAddressElement> civicAddressElements =
-						geoconfCivicOption.getCivicAddressElement();
+						geoconfCivicOption.getCivicAddressElementList();
 				List<DhcpV6GeoconfCivicOption.CivicAddress> civicAddresses = null;
 				if (civicAddressElements != null) {
-					civicAddresses = new ArrayList<DhcpV6GeoconfCivicOption.CivicAddress>();
+					civicAddresses = new ArrayList<>();
 					for (CivicAddressElement cae : civicAddressElements) {
 						//civicAddresses.add(new DhcpV6GeoconfCivicOption.CivicAddress(cae.getCaType(), cae.getCaValue()));
 						new DhcpV6GeoconfCivicOption.CivicAddress(cae.getCaType(), cae.getCaValue());
@@ -291,7 +274,7 @@ public class DhcpV6ConfigOptions
 			V6StatusCodeOption statusCodeOption = configOptions.getV6StatusCodeOption();
 			if (statusCodeOption != null) {
 				optionMap.put(statusCodeOption.getCode(),
-						new DhcpV6StatusCodeOption(statusCodeOption.getCode(), 
+						new DhcpV6StatusCodeOption(statusCodeOption.getStatusCode(), 
 													statusCodeOption.getMessage()));
 			}
 		}
@@ -301,9 +284,9 @@ public class DhcpV6ConfigOptions
 			if (vendorInfoOption != null) {
 	    		long enterpriseNumber = vendorInfoOption.getEnterpriseNumber();
 	    		List<DhcpOption> suboptionList = null;
-	    		GenericOptionsType genericOptions = vendorInfoOption.getSuboptionList();
+	    		GenericOptionsType genericOptions = vendorInfoOption.getSubOptions();
 	    		if (genericOptions != null) {
-	    			suboptionList = new ArrayList<DhcpOption>();
+	    			suboptionList = new ArrayList<>();
 	    			List<OptionDefType> optdefs = genericOptions.getOptionDefList();
 	    			if (optdefs != null) {
 	    				for (OptionDefType optdef : optdefs) {

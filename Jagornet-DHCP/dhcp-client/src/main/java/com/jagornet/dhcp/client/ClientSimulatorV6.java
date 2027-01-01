@@ -1,28 +1,11 @@
 /*
- * Copyright 2009-2014 Jagornet Technologies, LLC.  All Rights Reserved.
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
  *
- * This software is the proprietary information of Jagornet Technologies, LLC. 
- * Use is subject to license terms.
- *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-/*
- *   This file ClientSimulatorV6.java is part of Jagornet DHCP.
- *
- *   Jagornet DHCP is free software: you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published by
- *   the Free Software Foundation, either version 3 of the License, or
- *   (at your option) any later version.
- *
- *   Jagornet DHCP is distributed in the hope that it will be useful,
- *   but WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *   GNU General Public License for more details.
- *
- *   You should have received a copy of the GNU General Public License
- *   along with Jagornet DHCP.  If not, see <http://www.gnu.org/licenses/>.
- *
- */
 package com.jagornet.dhcp.client;
 
 import java.math.BigInteger;
@@ -35,6 +18,7 @@ import java.net.UnknownHostException;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.CountDownLatch;
@@ -51,21 +35,23 @@ import org.apache.commons.cli.HelpFormatter;
 import org.apache.commons.cli.Option;
 import org.apache.commons.cli.Options;
 import org.apache.commons.cli.ParseException;
-import org.jboss.netty.channel.ChannelFuture;
-import org.jboss.netty.channel.ChannelFutureListener;
-import org.jboss.netty.channel.ChannelHandler;
-import org.jboss.netty.channel.ChannelHandlerContext;
-import org.jboss.netty.channel.ChannelPipeline;
-import org.jboss.netty.channel.Channels;
-import org.jboss.netty.channel.ExceptionEvent;
-import org.jboss.netty.channel.MessageEvent;
-import org.jboss.netty.channel.SimpleChannelUpstreamHandler;
-import org.jboss.netty.channel.socket.DatagramChannel;
-import org.jboss.netty.channel.socket.DatagramChannelFactory;
-import org.jboss.netty.channel.socket.nio.NioDatagramChannelFactory;
-import org.jboss.netty.handler.execution.ExecutionHandler;
-import org.jboss.netty.handler.execution.OrderedMemoryAwareThreadPoolExecutor;
-import org.jboss.netty.handler.logging.LoggingHandler;
+import io.netty.bootstrap.Bootstrap;
+import io.netty.channel.ChannelFuture;
+import io.netty.channel.ChannelFutureListener;
+import io.netty.channel.ChannelHandler;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInitializer;
+import io.netty.channel.ChannelOption;
+import io.netty.channel.ChannelPipeline;
+import io.netty.channel.DefaultAddressedEnvelope;
+import io.netty.channel.EventLoopGroup;
+import io.netty.channel.SimpleChannelInboundHandler;
+import io.netty.channel.nio.NioEventLoopGroup;
+import io.netty.channel.socket.DatagramChannel;
+import io.netty.channel.socket.nio.NioDatagramChannel;
+import io.netty.handler.codec.DatagramPacketEncoder;
+import io.netty.handler.logging.LogLevel;
+import io.netty.handler.logging.LoggingHandler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -74,6 +60,7 @@ import com.jagornet.dhcp.core.option.v6.DhcpV6ClientFqdnOption;
 import com.jagornet.dhcp.core.option.v6.DhcpV6ClientIdOption;
 import com.jagornet.dhcp.core.option.v6.DhcpV6ElapsedTimeOption;
 import com.jagornet.dhcp.core.option.v6.DhcpV6IaNaOption;
+import com.jagornet.dhcp.core.option.v6.DhcpV6StatusCodeOption;
 import com.jagornet.dhcp.core.util.DhcpConstants;
 import com.jagornet.dhcp.core.util.Util;
 
@@ -84,7 +71,7 @@ import com.jagornet.dhcp.core.util.Util;
  * @author A. Gregory Rabil
  */
 @ChannelHandler.Sharable
-public class ClientSimulatorV6 extends SimpleChannelUpstreamHandler
+public class ClientSimulatorV6 extends SimpleChannelInboundHandler<DhcpV6Message>
 {
 	private static Logger log = LoggerFactory.getLogger(ClientSimulatorV6.class);
 
@@ -111,18 +98,20 @@ public class ClientSimulatorV6 extends SimpleChannelUpstreamHandler
     protected AtomicInteger requestRepliesReceived = new AtomicInteger();
     protected AtomicInteger releasesSent = new AtomicInteger();
     protected AtomicInteger releaseRepliesReceived = new AtomicInteger();
+    protected AtomicInteger timedOut = new AtomicInteger();
     protected int successCnt = 0;
     protected long startTime = 0;    
     protected long endTime = 0;
     protected long timeout = 0;
     protected int poolSize = 0;
-    protected int threadPoolSize = 0;
+    protected int threadPoolSize = 64;
     protected int requestRate = 0;
     protected CountDownLatch doneLatch = null;
 
     protected InetSocketAddress server = null;
     protected InetSocketAddress client = null;
     
+    protected EventLoopGroup group = null;
     protected DatagramChannel channel = null;	
 	//protected ExecutorService executor = Executors.newCachedThreadPool();
     protected ExecutorService executor = null;
@@ -136,7 +125,7 @@ public class ClientSimulatorV6 extends SimpleChannelUpstreamHandler
      * @param args the args
      * @throws Exception the exception
      */
-    public ClientSimulatorV6(String[] args) throws Exception 
+    public ClientSimulatorV6(String[] args, boolean start) throws Exception 
     {
     	DEFAULT_NETIF = NetworkInterface.getNetworkInterfaces().nextElement();
     	for (Enumeration<NetworkInterface> netIfs = NetworkInterface.getNetworkInterfaces();
@@ -164,23 +153,33 @@ public class ClientSimulatorV6 extends SimpleChannelUpstreamHandler
             formatter = new HelpFormatter();
             String cliName = this.getClass().getName();
             formatter.printHelp(cliName, options);
-            System.exit(0);
+            if (start) {
+                System.exit(0);
+            }
+            return;
         }
         
-        log.info("Starting ClientSimulatorV6 with threadPoolSize=" + threadPoolSize);
-        if (threadPoolSize <= 0) {
-        	executor = Executors.newCachedThreadPool();
+        if (start) {
+            log.info("Starting ClientSimulatorV6 with threadPoolSize=" + threadPoolSize);
+            if (threadPoolSize <= 0) {
+            	executor = Executors.newCachedThreadPool();
+            }
+            else {
+            	executor = Executors.newFixedThreadPool(threadPoolSize);
+            }
+            
+            try {
+    			start();
+    		} 
+            catch (Exception ex) {
+    			ex.printStackTrace();
+    		}
         }
-        else {
-        	executor = Executors.newFixedThreadPool(threadPoolSize);
-        }
-        
-        try {
-			start();
-		} 
-        catch (Exception ex) {
-			ex.printStackTrace();
-		}
+    }
+
+    public ClientSimulatorV6(String[] args) throws Exception 
+    {
+    	this(args, true);
     }
     
 	/**
@@ -208,6 +207,11 @@ public class ClientSimulatorV6 extends SimpleChannelUpstreamHandler
         								" [" + DEFAULT_SERVER_ADDR + "]");		
         options.addOption(saOption);
 
+        Option pOption = new Option("p", "port", true,
+        							  "Server Port Number (alias for -sp)" +
+        							  " [" + serverPort + "]");
+        options.addOption(pOption);
+
         Option cpOption = new Option("cp", "clientport", true,
         							  "Client Port Number" +
         							  " [" + clientPort + "]");
@@ -231,7 +235,8 @@ public class ClientSimulatorV6 extends SimpleChannelUpstreamHandler
         options.addOption(psOption);
         
         Option tpsOption = new Option("tps", "threadpoolsize", true,
-        							"Size of the thread pool used by the client");
+        							"Size of the thread pool used by the client" +
+        							" [" + threadPoolSize + "]");
         options.addOption(tpsOption);
         
         Option xOption = new Option("x", "release", false,
@@ -246,9 +251,10 @@ public class ClientSimulatorV6 extends SimpleChannelUpstreamHandler
 				"Request rate per second");
         options.addOption(rrOption);
 
-        Option helpOption = new Option("?", "help", false, "Show this help page.");
-        
+        Option helpOption = new Option("h", "help", false, "Show this help page.");
         options.addOption(helpOption);
+        Option qhelpOption = new Option("?", false, "Show this help page.");
+        options.addOption(qhelpOption);
     }
 
 	
@@ -289,9 +295,12 @@ public class ClientSimulatorV6 extends SimpleChannelUpstreamHandler
      */
     protected boolean parseOptions(String[] args)
     {
+    	if ((args == null) || (args.length == 0)) {
+    		return false;
+    	}
         try {
             CommandLine cmd = parser.parse(options, args);
-            if (cmd.hasOption("?")) {
+            if (cmd.hasOption("h") || cmd.hasOption("?") || cmd.hasOption("help")) {
                 return false;
             }
             if (cmd.hasOption("n")) {
@@ -318,15 +327,25 @@ public class ClientSimulatorV6 extends SimpleChannelUpstreamHandler
             	serverAddr = 
             			parseIpAddressOption("server addr", cmd.getOptionValue("sa"), DEFAULT_SERVER_ADDR);
             }
-            if (cmd.hasOption("cp")) {
-            	clientPort = 
-            			parseIntegerOption("client port", cmd.getOptionValue("cp"), 
-            								DhcpConstants.V6_CLIENT_PORT);
+            if (cmd.hasOption("p")) {
+            	serverPort = 
+            			parseIntegerOption("port", cmd.getOptionValue("p"), 
+            								DhcpConstants.V6_SERVER_PORT);
             }
             if (cmd.hasOption("sp")) {
             	serverPort = 
             			parseIntegerOption("server port", cmd.getOptionValue("sp"), 
             								DhcpConstants.V6_SERVER_PORT);
+            }
+            if (cmd.hasOption("cp")) {
+            	clientPort = 
+            			parseIntegerOption("client port", cmd.getOptionValue("cp"), 
+            								DhcpConstants.V6_CLIENT_PORT);
+            }
+            else if (serverPort != DhcpConstants.V6_SERVER_PORT) {
+            	// When targeting an unprivileged server port, default client to serverPort + 1
+            	// to avoid privileged port requirements on localhost
+            	clientPort = serverPort + 1;
             }
             if (cmd.hasOption("r")) {
             	rapidCommit = true;
@@ -341,7 +360,7 @@ public class ClientSimulatorV6 extends SimpleChannelUpstreamHandler
             }
             if (cmd.hasOption("tps")) {
             	threadPoolSize = 
-            			parseIntegerOption("thread pool size used by client", cmd.getOptionValue("tps"), 0);
+            			parseIntegerOption("thread pool size used by client", cmd.getOptionValue("tps"), threadPoolSize);
             }
             if (cmd.hasOption("x")) {
             	sendRelease = true;
@@ -371,24 +390,37 @@ public class ClientSimulatorV6 extends SimpleChannelUpstreamHandler
      */
     public void start()
     {
-    	DatagramChannelFactory factory = 
-    		new NioDatagramChannelFactory(Executors.newCachedThreadPool());
-    	
     	server = new InetSocketAddress(serverAddr, serverPort);
     	client = new InetSocketAddress(clientAddr, clientPort);
     	
-		ChannelPipeline pipeline = Channels.pipeline();
-        pipeline.addLast("logger", new LoggingHandler());
-        pipeline.addLast("encoder", new DhcpV6ChannelEncoder());
-        pipeline.addLast("decoder", new DhcpV6ChannelDecoder(client, false));
-        pipeline.addLast("executor", new ExecutionHandler(
-        		new OrderedMemoryAwareThreadPoolExecutor(16, 1048576, 1048576)));
-        pipeline.addLast("handler", this);
+    	group = new NioEventLoopGroup();
+    	Bootstrap b = new Bootstrap();
+    	b.group(group)
+    	 .channel(NioDatagramChannel.class);
+    	if (mcastNetIf != null) {
+    	    b.option(ChannelOption.IP_MULTICAST_IF, mcastNetIf);
+    	}
+    	b.handler(new ChannelInitializer<DatagramChannel>() {
+    	     @Override
+    	     protected void initChannel(DatagramChannel ch) throws Exception {
+    	         ChannelPipeline pipeline = ch.pipeline();
+    	         if (log.isDebugEnabled()) {
+    	             pipeline.addLast("logger", new LoggingHandler(LogLevel.DEBUG));
+    	         }
+    	         pipeline.addLast("encoder", new DatagramPacketEncoder<DhcpV6Message>(new DhcpV6ChannelEncoder()));
+    	         pipeline.addLast("decoder", new DhcpV6ChannelDecoder(client));
+    	         pipeline.addLast("handler", ClientSimulatorV6.this);
+    	     }
+    	 });
     	
-        channel = factory.newChannel(pipeline);
-		channel.getConfig().setNetworkInterface(mcastNetIf);
-    	channel.bind(client);
+    	try {
+    	    channel = (DatagramChannel) b.bind(client).sync().channel();
+    	} catch (InterruptedException e) {
+    	    log.error("Failed to bind channel to " + client, e);
+    	    return;
+    	}
 
+    	doneLatch = new CountDownLatch(numRequests);
     	
     	if (requestRate <= 0) {
     		// spin up requests as fast as possible
@@ -430,7 +462,6 @@ public class ClientSimulatorV6 extends SimpleChannelUpstreamHandler
 	    	requestThread.start();
     	}
 
-    	doneLatch = new CountDownLatch(numRequests);
     	try {
     		if (timeout <= 0) {
     			log.info("Waiting for completion");
@@ -447,26 +478,34 @@ public class ClientSimulatorV6 extends SimpleChannelUpstreamHandler
     	
 		endTime = System.currentTimeMillis();
 
-		log.info("Complete: solicitsSent=" + solicitsSent +
-				" advertisementsReceived=" + advertisementsReceived +
-				" requestsSent=" + requestsSent +
-				" requestRepliesReceived=" + requestRepliesReceived +
-				" releasesSent=" + releasesSent +
-				" releaseRepliesReceived=" + releaseRepliesReceived +
-				" elapsedTime=" + (endTime - startTime) + "ms");
+		log.info("Complete:\n" +
+				"  solicitsSent=" + solicitsSent + "\n" +
+				"  advertisementsReceived=" + advertisementsReceived + "\n" +
+				"  requestsSent=" + requestsSent + "\n" +
+				"  requestRepliesReceived=" + requestRepliesReceived + "\n" +
+				"  releasesSent=" + releasesSent + "\n" +
+				"  releaseRepliesReceived=" + releaseRepliesReceived + "\n" +
+				"  timedOut=" + timedOut + "\n" +
+				"  elapsedTime=" + (endTime - startTime) + "ms");
 
     	log.info("Shutting down executor...");
     	executor.shutdownNow();
     	log.info("Closing channel...");
     	channel.close();
+    	if (group != null) {
+    	    group.shutdownGracefully();
+    	}
     	log.info("Done.");
     	if ((solicitsSent.get() == advertisementsReceived.get()) &&
     			(requestsSent.get() == requestRepliesReceived.get()) &&
-    			(releasesSent.get() == releaseRepliesReceived.get())) {
+    			(!sendRelease || (releasesSent.get() == releaseRepliesReceived.get())) &&
+    			(timedOut.get() == 0)) {
     		
+    		log.info("System exit 0 (success)");
     		System.exit(0);
     	}
     	else {
+    		log.info("System exit 1 (failure)");
     		System.exit(1);
     	}
     }
@@ -524,9 +563,23 @@ public class ClientSimulatorV6 extends SimpleChannelUpstreamHandler
 			solicit();
 		}
 		
+		/**
+		 * This client is done running.
+		 */
+		public void doneRun() {
+			clientMap.remove(duid);
+			if (poolSize > 0) {
+				synchronized (clientMap) {
+					clientMap.notify();
+				}
+			}
+			doneLatch.countDown();			
+		}
+		
 		public void solicit() {
 			msg = buildSolicitMessage(duid); 
-			ChannelFuture future = channel.write(msg, server);
+			ChannelFuture future = channel.writeAndFlush(
+					new DefaultAddressedEnvelope<DhcpV6Message, InetSocketAddress>(msg, server));
 			future.addListener(this);
 			replySemaphore.drainPermits();
 			waitForAdvertise();
@@ -537,15 +590,56 @@ public class ClientSimulatorV6 extends SimpleChannelUpstreamHandler
 				if (!replySemaphore.tryAcquire(2, TimeUnit.SECONDS)) {
 					if (retry) {
 						retry = false;
-						log.warn("Solicit timeout after 2 seconds, retrying...");
+						log.warn("Solicit timeout after 2 seconds, retrying... duid=" + duid);
 						solicit();
+					}
+					else {
+						log.error("Solicit timeout after retry, giving up duid=" + duid);
+						timedOut.getAndIncrement();
+						doneRun();
 					}
 				}
 				else {
-					request();
+					// A Status Code option may appear in the options field of a DHCP
+					// message and/or in the options field of another option.  If the Status
+					// Code option does not appear in a message in which the option could
+					// appear, the status of the message is assumed to be Success.
+					DhcpV6StatusCodeOption statusCodeOption = advertiseMsg.getStatusCodeOption();
+					if ((statusCodeOption != null) &&
+						(statusCodeOption.getStatusCode() != DhcpConstants.V6STATUS_CODE_SUCCESS)) {
+						log.error("Received Advertise message with unsuccessful status code=" +
+								statusCodeOption.getStatusCode() + " msg=" +
+								statusCodeOption.getMessage());
+						timedOut.getAndIncrement();
+						doneRun();
+					}
+					else {
+						List<DhcpV6IaNaOption> iaNaOptions = advertiseMsg.getIaNaOptions();
+						if ((iaNaOptions != null) && !iaNaOptions.isEmpty()) {
+							statusCodeOption = iaNaOptions.get(0).getStatusCodeOption();
+							if ((statusCodeOption != null) &&
+								(statusCodeOption.getStatusCode() != DhcpConstants.V6STATUS_CODE_SUCCESS)) {
+								log.error("Received Advertise IA_NA with unsuccessful status code=" +
+										statusCodeOption.getStatusCode() + " msg=" +
+										statusCodeOption.getMessage());
+								timedOut.getAndIncrement();
+								doneRun();
+							}
+							else {
+								request();
+							}
+						}
+						else {
+							log.error("No IA_NA options in Advertise message");
+							timedOut.getAndIncrement();
+							doneRun();
+						}
+					}
 				}
 			} catch (InterruptedException e) {
 				log.warn(e.getMessage());
+				timedOut.getAndIncrement();
+				doneRun();
 			}
 	    }
 	    
@@ -557,12 +651,15 @@ public class ClientSimulatorV6 extends SimpleChannelUpstreamHandler
 		public void request() {
 			if (advertiseMsg != null) {
 	        	msg = buildRequestMessage(advertiseMsg);
-				ChannelFuture future = channel.write(msg, server);
+				ChannelFuture future = channel.writeAndFlush(
+						new DefaultAddressedEnvelope<DhcpV6Message, InetSocketAddress>(msg, server));
 				future.addListener(this);
 				waitForRequestReply();
 			}
 			else {
 				log.error("No advertise to request!");
+				timedOut.getAndIncrement();
+				doneRun();
 			}
 		}
 	    
@@ -571,15 +668,56 @@ public class ClientSimulatorV6 extends SimpleChannelUpstreamHandler
 	    		if (!replySemaphore.tryAcquire(2, TimeUnit.SECONDS)) {
 	    			if (retry) {
 	    				retry = false;
-						log.warn("Request timeout after 2 seconds, retrying...");
+						log.warn("Request timeout after 2 seconds, retrying... duid=" + duid);
 	    				request();
+	    			}
+	    			else {
+						log.error("Request timeout after retry, giving up duid=" + duid);
+						timedOut.getAndIncrement();
+						doneRun();
 	    			}
 	    		}
 	    		else {
-	    			release();
+					// A Status Code option may appear in the options field of a DHCP
+					// message and/or in the options field of another option.  If the Status
+					// Code option does not appear in a message in which the option could
+					// appear, the status of the message is assumed to be Success.
+					DhcpV6StatusCodeOption statusCodeOption = requestReplyMsg.getStatusCodeOption();
+					if ((statusCodeOption != null) &&
+						(statusCodeOption.getStatusCode() != DhcpConstants.V6STATUS_CODE_SUCCESS)) {
+						log.error("Received RequestReply message with unsuccessful status code=" +
+								statusCodeOption.getStatusCode() + " msg=" +
+								statusCodeOption.getMessage());
+						timedOut.getAndIncrement();
+						doneRun();
+					}
+					else {
+						List<DhcpV6IaNaOption> iaNaOptions = requestReplyMsg.getIaNaOptions();
+						if ((iaNaOptions != null) && !iaNaOptions.isEmpty()) {
+							statusCodeOption = iaNaOptions.get(0).getStatusCodeOption();
+							if ((statusCodeOption != null) &&
+								(statusCodeOption.getStatusCode() != DhcpConstants.V6STATUS_CODE_SUCCESS)) {
+								log.error("Received RequestReply IA_NA with unsuccessful status code=" +
+										statusCodeOption.getStatusCode() + " msg=" +
+										statusCodeOption.getMessage());
+								timedOut.getAndIncrement();
+								doneRun();
+							}
+							else {
+								release();
+							}
+						}
+						else {
+							log.error("No IA_NA options in RequestReply message");
+							timedOut.getAndIncrement();
+							doneRun();
+						}
+					}
 	    		}
 			} catch (InterruptedException e) {
 				log.warn(e.getMessage());
+				timedOut.getAndIncrement();
+				doneRun();
 			}
 	    }
 	    
@@ -592,16 +730,17 @@ public class ClientSimulatorV6 extends SimpleChannelUpstreamHandler
 			if (sendRelease) {
 				if (requestReplyMsg != null) {
 		        	msg = buildReleaseMessage(requestReplyMsg);
-					ChannelFuture future = channel.write(msg, server);
+					ChannelFuture future = channel.writeAndFlush(
+							new DefaultAddressedEnvelope<DhcpV6Message, InetSocketAddress>(msg, server));
 					future.addListener(this);
 				}
 				else {
 					log.error("No request reply to release!");
+					doneRun();
 				}
 			}
 			else {
-				clientMap.remove(duid);
-				doneLatch.countDown();
+				doneRun();
 			}
 		}
 		
@@ -614,28 +753,31 @@ public class ClientSimulatorV6 extends SimpleChannelUpstreamHandler
 			if (future.isSuccess()) {
 				if (startTime == 0) {
 					startTime = System.currentTimeMillis();
-					log.info("Starting at: " + startTime);
+					log.debug("Starting at: " + startTime);
 				}
 				if (msg.getMessageType() == DhcpConstants.V6MESSAGE_TYPE_SOLICIT) {
 					solicitsSent.getAndIncrement();
-					log.info("Successfully sent solicit message duid=" + duid +
+					log.debug("Successfully sent solicit message duid=" + duid +
 							" cnt=" + solicitsSent);
 				}
 				else if (msg.getMessageType() == DhcpConstants.V6MESSAGE_TYPE_REQUEST) {
 					requestsSent.getAndIncrement();
-					log.info("Successfully sent request message duid=" + duid +
+					log.debug("Successfully sent request message duid=" + duid +
 							" cnt=" + requestsSent);
 				}
 				else if (msg.getMessageType() == DhcpConstants.V6MESSAGE_TYPE_RELEASE) {
 					released = true;
 					releasesSent.getAndIncrement();
-					log.info("Successfully sent release message duid=" + duid +
+					log.debug("Successfully sent release message duid=" + duid +
 							" cnt=" + releasesSent);
 				}
 			}
 			else {
 				log.error("Failed to send message id=" + msg.getTransactionId() +
-						  ": " + future.getCause());
+						  ": " + future.cause());
+				if (msg != null && msg.getMessageType() == DhcpConstants.V6MESSAGE_TYPE_RELEASE) {
+					doneRun();
+				}
 			}
 		}
     }
@@ -738,79 +880,89 @@ public class ClientSimulatorV6 extends SimpleChannelUpstreamHandler
         return msg;
     }
 
-	/*
-	 * (non-Javadoc)
-	 * @see org.jboss.netty.channel.SimpleChannelHandler#messageReceived(org.jboss.netty.channel.ChannelHandlerContext, org.jboss.netty.channel.MessageEvent)
-	 */
 	@Override
-    public void messageReceived(ChannelHandlerContext ctx, MessageEvent e) throws Exception
+    protected void channelRead0(ChannelHandlerContext ctx, DhcpV6Message dhcpMessage) throws Exception
     {
-    	Object message = e.getMessage();
-        if (message instanceof DhcpV6Message) {
-            
-            DhcpV6Message dhcpMessage = (DhcpV6Message) message;
-//            if (log.isDebugEnabled())
-//            	log.debug("Received: " + dhcpMessage.toStringWithOptions());
-//            else
-            	log.info("Received: " + dhcpMessage.toString());
-            
-            if (dhcpMessage.getMessageType() == DhcpConstants.V6MESSAGE_TYPE_ADVERTISE) {
-	            ClientMachine client = 
-	            		clientMap.get(dhcpMessage.getDhcpClientIdOption().getOpaqueData().getAscii());
-	            if (client != null) {
-	            	advertisementsReceived.getAndIncrement();
-	            	client.advertiseReceived(dhcpMessage);
-	            }
-	            else {
-	            	log.error("Received advertise for client not found in map: duid=" + 
-	            			dhcpMessage.getDhcpClientIdOption().getOpaqueData().getAscii());
-	            }
-            }
-            else if (dhcpMessage.getMessageType() == DhcpConstants.V6MESSAGE_TYPE_REPLY) {
-            	String key = dhcpMessage.getDhcpClientIdOption().getOpaqueData().getAscii();
-	            ClientMachine client = clientMap.get(key);
-	            if (client != null) {
-	            	if (!client.released) {
-		            	requestRepliesReceived.getAndIncrement();
-		            	client.requestReplyReceived(dhcpMessage);
-	            	}
-	            	else {
-	            		releaseRepliesReceived.getAndIncrement();
-						clientMap.remove(key);
-						if (poolSize > 0) {
-							synchronized (clientMap) {
-								clientMap.notify();
-							}
-						}
-						doneLatch.countDown();
-	            	}
-	            }
-	            else {
-	            	log.error("Received reply for client not found in map: duid=" + 
-	            			dhcpMessage.getDhcpClientIdOption().getOpaqueData().getAscii());
-	            }
+        if (log.isDebugEnabled()) {
+        	log.debug("Received: " + dhcpMessage.toStringWithOptions());
+        }
+        
+        if (dhcpMessage.getMessageType() == DhcpConstants.V6MESSAGE_TYPE_ADVERTISE) {
+            ClientMachine client = 
+            		clientMap.get(dhcpMessage.getDhcpClientIdOption().getOpaqueData().getAscii());
+            if (client != null) {
+            	advertisementsReceived.getAndIncrement();
+            	client.advertiseReceived(dhcpMessage);
             }
             else {
-            	log.warn("Received unhandled message type: " + dhcpMessage.getMessageType());
+            	log.error("Received advertise for client not found in map: duid=" + 
+            			dhcpMessage.getDhcpClientIdOption().getOpaqueData().getAscii());
+            }
+        }
+        else if (dhcpMessage.getMessageType() == DhcpConstants.V6MESSAGE_TYPE_REPLY) {
+        	String key = dhcpMessage.getDhcpClientIdOption().getOpaqueData().getAscii();
+            ClientMachine client = clientMap.get(key);
+            if (client != null) {
+            	if (!client.released) {
+	            	requestRepliesReceived.getAndIncrement();
+	            	client.requestReplyReceived(dhcpMessage);
+            	}
+            	else {
+            		releaseRepliesReceived.getAndIncrement();
+					clientMap.remove(key);
+					if (poolSize > 0) {
+						synchronized (clientMap) {
+							clientMap.notify();
+						}
+					}
+					doneLatch.countDown();
+            	}
+            }
+            else {
+            	log.error("Received reply for client not found in map: duid=" + 
+            			dhcpMessage.getDhcpClientIdOption().getOpaqueData().getAscii());
             }
         }
         else {
-            // Note: in theory, we can't get here, because the
-            // codec would have thrown an exception beforehand
-            log.error("Received unknown message object: " + message.getClass());
+        	log.warn("Received unhandled message type: " + dhcpMessage.getMessageType());
         }
     }
 	 
-	/* (non-Javadoc)
-	 * @see org.jboss.netty.channel.SimpleChannelUpstreamHandler#exceptionCaught(org.jboss.netty.channel.ChannelHandlerContext, org.jboss.netty.channel.ExceptionEvent)
-	 */
 	@Override
-	public void exceptionCaught(ChannelHandlerContext ctx, ExceptionEvent e) throws Exception
+	public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) throws Exception
 	{
-    	log.error("Exception caught: ", e.getCause());
-    	e.getChannel().close();
+    	log.error("Exception caught: ", cause);
+    	ctx.close();
 	}
     
+    public AtomicInteger getSolicitsSent() {
+        return solicitsSent;
+    }
+
+    public AtomicInteger getAdvertisementsReceived() {
+        return advertisementsReceived;
+    }
+
+    public AtomicInteger getRequestsSent() {
+        return requestsSent;
+    }
+
+    public AtomicInteger getRequestRepliesReceived() {
+        return requestRepliesReceived;
+    }
+
+    public AtomicInteger getReleasesSent() {
+        return releasesSent;
+    }
+
+    public AtomicInteger getReleaseRepliesReceived() {
+        return releaseRepliesReceived;
+    }
+
+    public AtomicInteger getTimedOut() {
+        return timedOut;
+    }
+
     /**
      * The main method.
      * 
@@ -825,3 +977,4 @@ public class ClientSimulatorV6 extends SimpleChannelUpstreamHandler
     }
 
 }
+

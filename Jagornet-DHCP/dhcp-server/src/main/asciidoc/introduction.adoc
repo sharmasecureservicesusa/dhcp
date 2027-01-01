@@ -1,0 +1,51 @@
+
+== Introduction
+
+=== Welcome
+Welcome to the *Jagornet DHCP Server Version {appversion}* User Guide. 
+
+Jagornet DHCP Server is an open source, enterprise-grade Dynamic Host Configuration Protocol server for IPv4 (DHCPv4) and IPv6 (DHCPv6) built on a high-throughput, non-blocking Java network engine.
+
+For the latest releases, documentation updates, and community support:
+
+* Website: https://www.jagornet.com[Jagornet Technologies]
+* Source Code & Issue Tracking: https://github.com/jagornet/dhcp[Jagornet DHCP on GitHub]
+* Community Discussions: https://github.com/jagornet/dhcp/discussions[GitHub Discussions]
+
+=== Architectural Overview
+Jagornet DHCP is designed with a **unified single-service architecture**. Unlike multi-process solutions that require deploying and orchestrating separate daemons for DHCPv4, DHCPv6, Dynamic DNS (DDNS), high availability, and REST control agents, Jagornet provides an all-in-one service:
+
+* **Dual-Stack in One Process:** DHCPv4 and DHCPv6 engines operate concurrently within a single runtime instance.
+* **Integrated Dynamic DNS:** Forward and reverse DNS updates are performed directly by the server engine without external relay daemons.
+* **Native High Availability:** Active/standby state synchronization communicates peer-to-peer using high-performance link:https://grpc.io[gRPC].
+* **High-Concurrency I/O:** Network packet processing is driven by an asynchronous, multithreaded link:https://netty.io[Netty] pipeline.
+
+=== Key Capabilities & Standards Conformance
+
+==== DHCPv4 Standards
+* Full standards-compliant DHCPv4 server including BOOTP relay support.
+* http://www.ietf.org/rfc/rfc2131.txt[RFC 2131] - Dynamic Host Configuration Protocol
+* http://www.ietf.org/rfc/rfc2132.txt[RFC 2132] - DHCP Options and BOOTP Vendor Extensions
+
+==== DHCPv6 Standards & Certification
+* **Certified IPv6 Ready Phase II** DHCPv6 server (link:http://www.ipv6ready.org[IPv6 Ready Logo Program]).
+* http://www.ietf.org/rfc/rfc3315.txt[RFC 3315] - Dynamic Host Configuration Protocol for IPv6 (Stateful)
+* http://www.ietf.org/rfc/rfc3633.txt[RFC 3633] - IPv6 Prefix Options for DHCPv6 (Prefix Delegation)
+* http://www.ietf.org/rfc/rfc3646.txt[RFC 3646] - DNS Configuration options for DHCPv6
+* http://www.ietf.org/rfc/rfc3736.txt[RFC 3736] - Stateless Dynamic Host Configuration Protocol for IPv6
+
+==== Dynamic DNS (DDNS)
+* Multi-strategy forward and reverse DNS update engine with hostname validation and generation.
+* http://www.ietf.org/rfc/rfc4703.txt[RFC 4703] - Resolution of FQDN Conflicts among DHCP Clients
+* http://www.ietf.org/rfc/rfc4704.txt[RFC 4704] - The DHCPv4 Client FQDN Option
+
+==== High Availability & Lease Storage
+* Peer-to-peer active/standby high availability clustering powered by link:https://grpc.io[gRPC] lease replication.
+* Pluggable database persistence supporting **PostgreSQL**, **MySQL / MariaDB**, **SQLite**, and embedded **H2**.
+
+==== Management, Observability & Cloud Operations
+* **Prometheus Metrics:** Out-of-the-box `/metrics` endpoint for Prometheus scraping (lease counts, packet rates, latency, health).
+* **OpenAPI 3.0 REST API:** Full programmatic administration via REST/JSON endpoints using link:https://jersey.github.io[Jersey].
+* **Flexible Configuration Formats:** Author configuration files in **YAML**, **JSON**, or **XML** validated against our published link:https://www.jagornet.com/docs/dhcpserver.xsd[XML Schema].
+* **Container-Ready:** Automated OCI/Docker container images built with link:https://github.com/GoogleContainerTools/jib[Jib] with support for cloud subnet overrides and non-root execution.
+

@@ -1,12 +1,20 @@
+/*
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
 package com.jagornet.dhcp.server.rest.api;
 
-import javax.ws.rs.GET;
-import javax.ws.rs.Path;
-import javax.ws.rs.Produces;
-import javax.ws.rs.container.ContainerRequestContext;
-import javax.ws.rs.core.Context;
-import javax.ws.rs.core.MediaType;
-import javax.ws.rs.core.SecurityContext;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.container.ContainerRequestContext;
+import jakarta.ws.rs.core.Context;
+import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.SecurityContext;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,12 +49,15 @@ public class DhcpServerStatusResource {
     public String getStatus(@Context ContainerRequestContext context) {
     	SecurityContext securityContext = context.getSecurityContext();
 		if (securityContext != null) {
+			// AuthRole determines endpoint
 			if (securityContext.isUserInRole(
 					AuthenticationFilter.AuthRole.HA_PEER.toString())) {
+				// "internal" HA peer endpoint
 				return service.haPeerGetStatus();
 			}
 			else if (securityContext.isUserInRole(
 					AuthenticationFilter.AuthRole.REST_API.toString())) {
+				// external REST API endpoint
 				return service.getStatus();
 			}
 		}
@@ -61,12 +72,15 @@ public class DhcpServerStatusResource {
     public String getHaState(@Context ContainerRequestContext context) {
     	SecurityContext securityContext = context.getSecurityContext();
 		if (securityContext != null) {
+			// AuthRole determines endpoint
 			if (securityContext.isUserInRole(
 					AuthenticationFilter.AuthRole.HA_PEER.toString())) {
+				// "internal" HA peer endpoint
 				return service.haPeerGetHaState();
 			}
 			else if (securityContext.isUserInRole(
 					AuthenticationFilter.AuthRole.REST_API.toString())) {
+				// external REST API endpoint
 				return service.getHaState();
 			}
 		}

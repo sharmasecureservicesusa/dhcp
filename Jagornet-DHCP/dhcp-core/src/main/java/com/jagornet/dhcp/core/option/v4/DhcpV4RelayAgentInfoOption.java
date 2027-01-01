@@ -1,0 +1,117 @@
+/*
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
+package com.jagornet.dhcp.core.option.v4;
+
+import java.net.InetAddress;
+import java.net.UnknownHostException;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import com.jagornet.dhcp.core.option.base.BaseOpaqueDataOption;
+import com.jagornet.dhcp.core.util.DhcpConstants;
+
+/**
+ * DhcpV4RelayAgentInfoOption (Option 82)
+ * Represents the DHCPv4 Relay Agent Information Option (RFC 3046)
+ * and provides helper methods for decoding suboptions such as Link Selection (RFC 3527)
+ * and Server Identifier Override (RFC 5107).
+ * 
+ * @author A. Gregory Rabil
+ */
+public class DhcpV4RelayAgentInfoOption extends BaseOpaqueDataOption {
+
+    private static Logger log = LoggerFactory.getLogger(DhcpV4RelayAgentInfoOption.class);
+
+    public DhcpV4RelayAgentInfoOption() {
+        super();
+        this.code = DhcpConstants.V4OPTION_RELAY_INFO;
+        this.name = "Relay-Agent-Information";
+        this.setV4(true);
+    }
+
+    /**
+     * Get raw payload bytes of this Relay Agent Info option.
+     * 
+     * @return payload byte array or null
+     */
+    public byte[] getRelayData() {
+        if (opaqueData != null) {
+            if (opaqueData.getHex() != null) {
+                return opaqueData.getHex();
+            } else if (opaqueData.getAscii() != null) {
+                return opaqueData.getAscii().getBytes();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Get suboption payload bytes for the given suboption code.
+     * 
+     * @param subOptCode the suboption code
+     * @return the suboption byte array, or null if not present
+     */
+    public byte[] getSuboptionData(int subOptCode) {
+        byte[] relayData = getRelayData();
+        if (relayData != null) {
+            int offset = 0;
+            while (offset < relayData.length) {
+                int code = relayData[offset++] & 0xFF;
+                if (offset >= relayData.length) break;
+                int len = relayData[offset++] & 0xFF;
+                if (offset + len > relayData.length) break;
+
+                if (code == subOptCode) {
+                    byte[] subData = new byte[len];
+                    System.arraycopy(relayData, offset, subData, 0, len);
+                    return subData;
+                }
+                offset += len;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Get suboption value as an IPv4 InetAddress (for 4-byte IP suboptions).
+     * 
+     * @param subOptCode the suboption code
+     * @return InetAddress or null
+     */
+    public InetAddress getSuboptionIpAddress(int subOptCode) {
+        byte[] data = getSuboptionData(subOptCode);
+        if (data != null && data.length == 4) {
+            try {
+                return InetAddress.getByAddress(data);
+            } catch (UnknownHostException e) {
+                log.error("Invalid IP address in suboption " + subOptCode + ": " + e.getMessage());
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Helper for Link Selection Sub-option (Suboption 5, RFC 3527).
+     * 
+     * @return InetAddress or null
+     */
+    public InetAddress getLinkSelectionAddress() {
+        return getSuboptionIpAddress(DhcpConstants.V4OPTION_RELAY_INFO_LINK_SELECTION);
+    }
+
+    /**
+     * Helper for Server Identifier Override Sub-option (Suboption 11, RFC 5107).
+     * 
+     * @return InetAddress or null
+     */
+    public InetAddress getServerIdOverrideAddress() {
+        return getSuboptionIpAddress(DhcpConstants.V4OPTION_RELAY_INFO_SERVER_ID_OVERRIDE);
+    }
+}

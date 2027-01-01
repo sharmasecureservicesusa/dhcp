@@ -1,3 +1,99 @@
+Changes in 5.0.0
+----------------
+	- Migrate license to Mozilla Public License 2.0 (MPL 2.0)
+	- Java 21+ required; migrate to Jakarta EE namespaces and upgrade third-party
+	  libraries (Spring 7.0, Netty 4.1, Log4j2 2.26, gRPC, Jackson, Jersey, Derby)
+	- #80: Add support for DHCPv4 Subnet Selection Option (RFC 3011) and Relay Agent
+	  Link Selection Sub-option (RFC 3527)
+	- #81: Add support for DHCPv4 Server Identifier Override Sub-option (RFC 5107)
+	- #83: Add v2 database schema SQL files and JDBC support for PostgreSQL, MySQL,
+	  MariaDB, SQLite, and embedded H2, with tuned DBCP2 connection pooling
+	- #84: Add file-based client MAC and DUID filtering with automatic hot-reloading
+	- #85: Integrate Micrometer metrics and add Prometheus /metrics REST endpoint
+	- #87, #88: Modernize foreground daemon/CLI execution (requiring explicit -c
+	  configuration file at startup, with standalone listinterfaces utility), add
+	  Linux systemd installer/uninstaller scripts, and add Windows Service Wrapper
+	  (WinSW) support
+	- #89, #90: Overhaul Dynamic DNS (DDNS) configuration with separate delegation
+	  and conflict resolution policies, default forward/reverse zones, and hostname
+	  validation, scrubbing, and generation
+	- Harden REST API /dhcpleases endpoint security and expand offline configuration
+	  validation (--test-configfile)
+	- Migrate DHCPv4/v6 client simulators to Netty 4, add gentestconfig utility
+	  enhancements, and ship production-tuned async Log4j2 defaults
+
+Changes in 4.1.0
+----------------
+	- Java 11+ required
+	- Update third party libraries
+	- Update HA implementation to support gRPC for improved performance and security
+
+Changes in 4.0.1
+----------------
+	- Fix #73: Fix option map building for complex types
+		- Correct the implementation of GenericOptionFactory.getDhcpOption to
+		  return the built generic option for complex option types
+	
+Changes in 4.0.0
+----------------
+	- Fix #41: Set name of undefined options to DHCP version and option code
+	- Fix #42: Add check for link state in BaseDhcpV6Processor
+	- Fix #43: Update Log4j2 initialization and configuration
+		- Set user.dir as default jagornet.dhcp.home property value
+		- Add fileIndex="min" to DefaultRolloverStrategy in Log4j2 configs
+	- Fix #44: Enhance REST API to support server configuration and Swagger/OpenAPI
+	- Fix #45: Create Docker/OCI images
+	- Fix #46: Revamp lease reconciliation with pools at server startup
+		- Collect all pools from all binding managers and reconcile existing
+		  leases against this list of all pools
+		- Add global policy for controlling pool reconciliation at startup
+		- Refactor StaticBindingManager interface to BindingManager interface
+	- Fix #47: Fix option parsing for unicast addresses
+		- Correct the option parsing logic when a single argument is provided 
+		  for the unicast address (-4u or -6u) options.
+	- Fix #48: Refactor checkSocket logic to use individual IPs.
+	- Fix #49: Delete IA level options when lease is declined or released
+		- Update handling of declined or released leases to delete any IA level
+		  options when there are no more addresses or prefixes in the binding and
+		  the server is configured with deleteOldBindings = false(default).
+	- Move setupPolicies to constructor for efficiency
+	- Fix #50: Update DHCPv4 server to use client-id if available	
+		- If available in the request message, use the client-id option (61) for
+		  identifying the client, otherwise fallback to using the chAddr as the
+		  identifier.
+	- Fix #51: Minimize DHCP Option marshalling
+		- Use the com.jagornet.dhcp.core.option.base.DhcpOption class wherever possible, 
+		  and convert to/from the old, deprecated, v1 database schema 
+		  com.jagornet.dhcp.server.db.DbDhcpOption class only when necessary.
+	- Fix several security vulnerabilities from dependabot alerts
+		- #58 (supersedes #52, #54, #56): Bump log4j-api to 2.17.1
+		- #59 (supersedes #53, #55, #57): Bump log4j-core to 2.17.1
+		- #66 (supersedes #60, #62, #63): Bump h2 to 2.1.210
+		- #64: Bump spring-beans to 5.3.18
+		- #65 (supersedes #61): bump spring-core to 5.3.18
+		- #67: Bump spring to 5.3.19
+	- Fix DhcpLease equals method for options comparison
+	- Fix base-component-assembly
+		- Do not include test-created folders in 'db' target directory
+	- Enhance dhcpserver script shutdown loop
+	- Add DockerTest main class for troubleshooting JIB container
+
+	
+Changes in 3.2.0
+----------------
+    - Fix #36: Fix DHCPv6 status code handling in test client an server
+    - Fix #37: Bump Commons IO from 2.6 to 2.7
+    - Fix #38: Consolidate JSON processing to use Jackson API
+    - Fix #39: Include status option in DHCPv6 message and IA levels
+    - Fix #40: Bump Apache httpclient version from 4.5.12 to 4.5.13.
+
+Changes in 3.1.0
+----------------
+    - Fix #33: Add support for -rr option for requests per second for
+               for DHCP Client test tools
+    - Fix #34: Use Jackson classes for reading/writing JSON/YAML
+    - Fix #35: Improve Netty inbound/outbound pipeline processing
+
 Changes in 3.0.3
 ----------------
     - Fix #27: Update DHCP client logging config file options for Log4j2

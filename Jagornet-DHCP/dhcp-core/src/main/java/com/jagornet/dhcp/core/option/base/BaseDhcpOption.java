@@ -1,32 +1,16 @@
 /*
- * Copyright 2009-2014 Jagornet Technologies, LLC.  All Rights Reserved.
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
  *
- * This software is the proprietary information of Jagornet Technologies, LLC. 
- * Use is subject to license terms.
- *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-/*
- *   This file BaseDhcpOption.java is part of Jagornet DHCP.
- *
- *   Jagornet DHCP is free software: you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published by
- *   the Free Software Foundation, either version 3 of the License, or
- *   (at your option) any later version.
- *
- *   Jagornet DHCP is distributed in the hope that it will be useful,
- *   but WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *   GNU General Public License for more details.
- *
- *   You should have received a copy of the GNU General Public License
- *   along with Jagornet DHCP.  If not, see <http://www.gnu.org/licenses/>.
- *
- */
 package com.jagornet.dhcp.core.option.base;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.Arrays;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -57,15 +41,15 @@ public abstract class BaseDhcpOption implements DhcpOption
     protected ByteBuffer encodeCodeAndLength() throws IOException
 	{
     	ByteBuffer buf = null;
-    	if (!v4) {
-			buf = ByteBuffer.allocate(2 + 2 + getLength());
-			buf.putShort((short)getCode());
-			buf.putShort((short)getLength());
-    	}
-    	else {
+    	if (v4) {
     		buf = ByteBuffer.allocate(1 + 1 + getLength());
 			buf.put((byte)getCode());
 			buf.put((byte)getLength());
+    	}
+    	else {
+			buf = ByteBuffer.allocate(2 + 2 + getLength());
+			buf.putShort((short)getCode());
+			buf.putShort((short)getLength());
     	}
 		return buf;
 	}
@@ -86,15 +70,16 @@ public abstract class BaseDhcpOption implements DhcpOption
         if ((buf != null) && buf.hasRemaining()) {
             // already have the code, so length is next
             int len = 0;
-            if (!v4) {
-            	len = Util.getUnsignedShort(buf);
-            }
-            else {
+            if (v4) {
             	len = Util.getUnsignedByte(buf);
             }
-            if (log.isDebugEnabled())
-                log.debug(getName() + " reports length=" + len +
+            else {
+            	len = Util.getUnsignedShort(buf);
+            }
+            if (log.isTraceEnabled()) {
+                log.trace(getName() + " reports length=" + len +
                           ":  bytes remaining in buffer=" + buf.remaining());
+            }
             return len;
         }
         return 0;
@@ -110,14 +95,16 @@ public abstract class BaseDhcpOption implements DhcpOption
 	 */
 	public String getName()
 	{
-		if (name != null)
-			return name;
-		
-		String className = this.getClass().getSimpleName();
-		if (className.startsWith("Dhcp"))
-			return className;
-		
-		return "Option-" + this.getCode(); 
+		if (name == null) {
+			String className = this.getClass().getSimpleName();
+			if (className.startsWith("Dhcp")) {
+				name = className;
+			}
+			else {
+				name = "Dhcp" + (isV4() ? "V4-" : "V6-") + "Option-" + this.getCode();
+			}
+		}
+		return name; 
 	}
 	
 	public void setCode(int code) {
@@ -134,6 +121,64 @@ public abstract class BaseDhcpOption implements DhcpOption
 
 	public void setV4(boolean v4) {
 		this.v4 = v4;
+	}
+	
+	private byte[] rawData;
+	public byte[] getRawData() {
+		if (rawData == null) {
+			try {
+				ByteBuffer buf = this.encode();
+				if (buf != null) {
+					rawData = buf.array();
+				}
+			}
+			catch (Exception ex) {
+				log.error("Failed to encode option value: " + ex);
+			}
+		}
+		return rawData;
+	}
+	public void setRawData(byte[] value) {
+		this.rawData = value;
+	}
+
+	@Override
+	public int hashCode() {
+		final int prime = 31;
+		int result = 1;
+		result = prime * result + code;
+		result = prime * result + ((name == null) ? 0 : name.hashCode());
+		result = prime * result + (v4 ? 1231 : 1237);
+		return result;
+	}
+
+	@Override
+	public boolean equals(Object obj) {
+		if (this == obj)
+			return true;
+		if (obj == null)
+			return false;
+		// if (getClass() != obj.getClass())
+		// 	return false;
+		if (!(obj instanceof BaseDhcpOption))
+			return false;
+		BaseDhcpOption other = (BaseDhcpOption) obj;
+		if (code != other.code)
+			return false;
+		if (this.getName() == null) {
+			if (other.getName() != null)
+				return false;
+		} else if (!this.getName().equals(other.getName()))
+			return false;
+		if (v4 != other.v4)
+			return false;
+		if (this.getRawData() == null) {
+			if (other.getRawData() != null)
+				return false;
+		}
+		else if (!Arrays.equals(this.getRawData(), other.getRawData()))
+			return false;
+		return true;
 	}
 	
 }

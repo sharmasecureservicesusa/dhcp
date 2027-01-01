@@ -1,28 +1,11 @@
 /*
- * Copyright 2009-2014 Jagornet Technologies, LLC.  All Rights Reserved.
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
  *
- * This software is the proprietary information of Jagornet Technologies, LLC. 
- * Use is subject to license terms.
- *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-/*
- *   This file DhcpV6MessageHandler.java is part of Jagornet DHCP.
- *
- *   Jagornet DHCP is free software: you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published by
- *   the Free Software Foundation, either version 3 of the License, or
- *   (at your option) any later version.
- *
- *   Jagornet DHCP is distributed in the hope that it will be useful,
- *   but WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *   GNU General Public License for more details.
- *
- *   You should have received a copy of the GNU General Public License
- *   along with Jagornet DHCP.  If not, see <http://www.gnu.org/licenses/>.
- *
- */
 package com.jagornet.dhcp.server.request;
 
 import java.net.InetAddress;
@@ -45,6 +28,10 @@ public class DhcpV6MessageHandler
 {
 	private static Logger log = LoggerFactory.getLogger(DhcpV6MessageHandler.class);
 	
+	private DhcpV6MessageHandler() {
+		// prevent instantiation
+	}
+
 	/**
 	 * -  The link to which the client is attached.  The server determines
 	 * the link as follows:
@@ -162,8 +149,11 @@ public class DhcpV6MessageHandler
      */
     public static DhcpV6Message handleClientRequest(InetAddress linkAddress, DhcpV6Message dhcpMessage)
     {
+		long startTime = System.nanoTime();
+		short msgType = dhcpMessage.getMessageType();
+		String msgTypeStr = com.jagornet.dhcp.core.util.DhcpConstants.getV6MessageString(msgType);
     	DhcpV6MessageProcessor processor = null;
-    	switch (dhcpMessage.getMessageType()) {        
+    	switch (msgType) {        
 	        case DhcpConstants.V6MESSAGE_TYPE_SOLICIT:
 	        	processor = new DhcpV6SolicitProcessor(dhcpMessage, linkAddress);
 	        	break;
@@ -189,14 +179,27 @@ public class DhcpV6MessageHandler
 	        	processor = new DhcpV6InfoRequestProcessor(dhcpMessage, linkAddress);
 	        	break;
 	        default:
-	            log.error("Unknown message type.");
+	            log.error("Unknown message type: " + msgType);
 	            break;
     	}
     	if (processor != null) {
-    		return processor.processMessage();
+    		DhcpV6Message reply = processor.processMessage();
+    		String result = (reply != null) ? "processed" : "no_reply";
+    		com.jagornet.dhcp.server.metrics.DhcpMetrics.getInstance()
+    			.incrementPacketCounter("v6", msgTypeStr, result);
+    		com.jagornet.dhcp.server.metrics.DhcpMetrics.getInstance()
+    			.recordPacketLatency("v6", msgTypeStr, System.nanoTime() - startTime);
+    		if (reply != null) {
+    			String replyTypeStr = com.jagornet.dhcp.core.util.DhcpConstants.getV6MessageString(reply.getMessageType());
+    			com.jagornet.dhcp.server.metrics.DhcpMetrics.getInstance()
+    				.incrementPacketCounter("v6", replyTypeStr, "sent");
+    		}
+    		return reply;
     	}
     	else {
-    		log.error("No processor found for message type: " + dhcpMessage.getMessageType());
+    		log.error("No processor found for message type: " + msgType);
+    		com.jagornet.dhcp.server.metrics.DhcpMetrics.getInstance()
+    			.incrementPacketCounter("v6", msgTypeStr, "unsupported");
     	}
     	return null;
     }

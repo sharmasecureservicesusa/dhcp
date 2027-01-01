@@ -1,3 +1,11 @@
+/*
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
 package com.jagornet.dhcp.server.db;
 
 import java.util.Collections;
@@ -11,11 +19,11 @@ public class IaCache {
 	
 	private static Logger log = LoggerFactory.getLogger(IaCache.class);
 
-	private Map<String, IdentityAssoc> iaCache;
+	private Map<String, IdentityAssoc> cache;
 	
 	public IaCache(int cacheSize) {
 		log.info("Creating IA cache size=" + cacheSize);
-		iaCache = Collections.synchronizedMap(
+		cache = Collections.synchronizedMap(
 				new LinkedHashMap<String, IdentityAssoc>(16, 0.75f, true) {
 					private static final long serialVersionUID = 1L;
 					@Override
@@ -28,21 +36,21 @@ public class IaCache {
 	}
 	
 	public void clear() {
-		iaCache.clear();
+		cache.clear();
 	}
 	
 	public void putIA(IdentityAssoc ia) {
 		String key = IdentityAssoc.keyToString(ia.getDuid(), ia.getIatype(), ia.getIaid());
-		iaCache.put(key, ia);
+		cache.put(key, ia);
 	}
 	
 	public IdentityAssoc getIA(byte[] duid, byte iatype, long iaid) {
 		String key = IdentityAssoc.keyToString(duid, iatype, iaid);
-		return iaCache.get(key);
+		return cache.get(key);
 	}
 	
 	public void removeIA(IdentityAssoc ia) {
 		String key = IdentityAssoc.keyToString(ia.getDuid(), ia.getIatype(), ia.getIaid());
-		iaCache.remove(key);
+		cache.remove(key);
 	}
 }

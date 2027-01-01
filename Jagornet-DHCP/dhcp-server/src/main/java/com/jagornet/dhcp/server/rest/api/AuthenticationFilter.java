@@ -1,3 +1,11 @@
+/*
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
 package com.jagornet.dhcp.server.rest.api;
 
 import java.io.IOException;
@@ -6,14 +14,14 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
-import javax.annotation.Priority;
-import javax.ws.rs.Priorities;
-import javax.ws.rs.container.ContainerRequestContext;
-import javax.ws.rs.container.ContainerRequestFilter;
-import javax.ws.rs.core.HttpHeaders;
-import javax.ws.rs.core.Response;
-import javax.ws.rs.core.SecurityContext;
-import javax.ws.rs.ext.Provider;
+import jakarta.annotation.Priority;
+import jakarta.ws.rs.Priorities;
+import jakarta.ws.rs.container.ContainerRequestContext;
+import jakarta.ws.rs.container.ContainerRequestFilter;
+import jakarta.ws.rs.core.HttpHeaders;
+import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.SecurityContext;
+import jakarta.ws.rs.ext.Provider;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,15 +43,14 @@ public class AuthenticationFilter implements ContainerRequestFilter {
     // NOTE: this is now public, and referenced by AuthFilterSecurityContext 
     public static final String AUTHENTICATION_SCHEME = "Basic";
     
-    public static enum AuthRole { REST_API, HA_PEER };
-    public static Map<String, String> userMap = new HashMap<String, String>();
+    public enum AuthRole { REST_API, HA_PEER }
+    public static Map<String, String> userMap;
     static {
-    	Map<String, String> map = new HashMap<String, String>();
-    	map.put(DhcpServerPolicies.globalPolicy(Property.REST_API_USERNAME),
+    	userMap = new HashMap<>();
+    	userMap.put(DhcpServerPolicies.globalPolicy(Property.REST_API_USERNAME),
     			DhcpServerPolicies.globalPolicy(Property.REST_API_PASSWORD));
-    	map.put(DhcpServerPolicies.globalPolicy(Property.HA_PEER_USERNAME),
+    	userMap.put(DhcpServerPolicies.globalPolicy(Property.HA_PEER_USERNAME),
     			DhcpServerPolicies.globalPolicy(Property.HA_PEER_PASSWORD));
-    	userMap = Collections.unmodifiableMap(map);
     }
 
     @Override

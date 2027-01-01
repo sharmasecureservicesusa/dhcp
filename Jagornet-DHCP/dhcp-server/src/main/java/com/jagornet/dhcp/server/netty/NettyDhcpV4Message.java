@@ -1,3 +1,11 @@
+/*
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
 package com.jagornet.dhcp.server.netty;
 
 import java.io.IOException;
@@ -84,14 +92,14 @@ public class NettyDhcpV4Message extends DhcpV4Message {
         }
         messageByteBuf.writeBytes(Arrays.copyOf(chAddr, 16));	// pad to 16 bytes for encoded packet
         
-        StringBuffer sNameBuf = new StringBuffer();
+        StringBuilder sNameBuf = new StringBuilder();
         if (sName != null) {
         	sNameBuf.append(sName);
         }
         sNameBuf.setLength(64-sNameBuf.length());
         messageByteBuf.writeBytes(sNameBuf.toString().getBytes());
         
-        StringBuffer fileBuf = new StringBuffer();
+        StringBuilder fileBuf = new StringBuilder();
         if (file != null) {
         	fileBuf.append(file);
         }

@@ -1,28 +1,11 @@
 /*
- * Copyright 2009-2014 Jagornet Technologies, LLC.  All Rights Reserved.
+ * Copyright Jagornet Technologies, LLC.  All Rights Reserved.
  *
- * This software is the proprietary information of Jagornet Technologies, LLC. 
- * Use is subject to license terms.
- *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-/*
- *   This file NettyDhcpServer.java is part of Jagornet DHCP.
- *
- *   Jagornet DHCP is free software: you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published by
- *   the Free Software Foundation, either version 3 of the License, or
- *   (at your option) any later version.
- *
- *   Jagornet DHCP is distributed in the hope that it will be useful,
- *   but WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *   GNU General Public License for more details.
- *
- *   You should have received a copy of the GNU General Public License
- *   along with Jagornet DHCP.  If not, see <http://www.gnu.org/licenses/>.
- *
- */
 package com.jagornet.dhcp.server.netty;
 
 import java.io.IOException;
@@ -31,13 +14,16 @@ import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
+import java.net.SocketAddress;
 import java.net.SocketException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Enumeration;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -98,8 +84,10 @@ public class NettyDhcpServer
 	/** The DHCPv6 server port. */
 	private int v6Port;
 	
+	private Set<SocketAddress> checkedSockets = new HashSet<>();
+	
     /** The collection of channels this server listens on. */
-    protected Collection<DatagramChannel> channels = new ArrayList<DatagramChannel>();
+    protected Collection<DatagramChannel> channels = new ArrayList<>();
     
     /** The executor service thread pool for processing requests. */
     //protected ExecutorService executorService = Executors.newCachedThreadPool();
@@ -154,15 +142,12 @@ public class NettyDhcpServer
         	// unordered avoids any bottlenecks from ordering, but adds some risk
         	eventExecutorGroup = new UnorderedThreadPoolEventExecutor(corePoolSize);
         	
-        	boolean v4SocketChecked = false;
-    		Map<InetAddress, Channel> v4UcastChannels = new HashMap<InetAddress, Channel>();
+    		Map<InetAddress, Channel> v4UcastChannels = new HashMap<>();
         	if (v4Addrs != null) {
-        		checkSocket(v4Port);
-        		v4SocketChecked = true;
 	        	for (InetAddress addr : v4Addrs) {
 	        		// local address for packets received on this channel
-		            final InetSocketAddress sockAddr = new InetSocketAddress(addr, v4Port); 
-		            
+		            final InetSocketAddress sockAddr = new InetSocketAddress(addr, v4Port);
+		            checkSocket(sockAddr);
 		            Bootstrap bootstrap = new Bootstrap();
 		            String io = null;
 	            	EventLoopGroup group = null;
@@ -193,7 +178,9 @@ public class NettyDhcpServer
 						@Override
 						protected void initChannel(DatagramChannel channel) throws Exception {
 			        		ChannelPipeline pipeline = channel.pipeline();
-				            pipeline.addLast("logger", new LoggingHandler());
+			        		if (log.isDebugEnabled()) {
+				            	pipeline.addLast("logger", new LoggingHandler());
+			        		}
 				            pipeline.addLast("decoder",
 				            		new DhcpV4PacketDecoder(
 				            				new DhcpV4UnicastChannelDecoder(sockAddr, ignoreSelfPackets)));
@@ -219,10 +206,6 @@ public class NettyDhcpServer
         	}
         	
         	if (v4NetIf != null) {
-        		if (!v4SocketChecked) {
-        			// if in-use socket check has not been done yet, then do it
-        			checkSocket(v4Port);
-        		}
         		boolean foundV4Addr = false;
         		// get the first v4 address on the interface and bind to it
         		Enumeration<InetAddress> addrs = v4NetIf.getInetAddresses();
@@ -246,6 +229,7 @@ public class NettyDhcpServer
         				}
 		        		foundV4Addr = true;
 			            final InetSocketAddress sockAddr = new InetSocketAddress(addr, v4Port); 
+			            checkSocket(sockAddr);
 			            Bootstrap bootstrap = new Bootstrap();
 		            	bootstrap.channel(NioDatagramChannel.class);
 		            	bootstrap.group(new NioEventLoopGroup());
@@ -257,7 +241,9 @@ public class NettyDhcpServer
 							@Override
 							protected void initChannel(DatagramChannel channel) throws Exception {
 				        		ChannelPipeline pipeline = channel.pipeline();
-					            pipeline.addLast("logger", new LoggingHandler());
+				        		if (log.isDebugEnabled()) {
+					            	pipeline.addLast("logger", new LoggingHandler());
+				        		}
 					            pipeline.addLast("decoder",
 					            		new DhcpV4PacketDecoder(
 					            				new DhcpV4ChannelDecoder(sockAddr, ignoreSelfPackets, v4NetIf)));
@@ -289,16 +275,11 @@ public class NettyDhcpServer
         		}
         	}
         	
-        	boolean v6SocketChecked = false;
         	if (v6Addrs != null) {
-        		// test if this socket is already in use, which means
-        		// there is probably already a DHCPv6 server running
-        		checkSocket(v6Port);
-        		v6SocketChecked = true;
 	        	for (InetAddress addr : v6Addrs) {
 	        		// local address for packets received on this channel
 		            final InetSocketAddress sockAddr = new InetSocketAddress(addr, v6Port);
-
+		            checkSocket(sockAddr);
 	        		Bootstrap bootstrap = new Bootstrap();
 		            String io = null;
 	            	EventLoopGroup group = null;
@@ -328,7 +309,9 @@ public class NettyDhcpServer
 						@Override
 						protected void initChannel(DatagramChannel channel) throws Exception {
 			        		ChannelPipeline pipeline = channel.pipeline();
-				            pipeline.addLast("logger", new LoggingHandler());
+			        		if (log.isDebugEnabled()) {
+				            	pipeline.addLast("logger", new LoggingHandler());
+			        		}
 				            pipeline.addLast("decoder", 
 				            		new DhcpV6PacketDecoder(
 				            				new DhcpV6UnicastChannelDecoder(sockAddr, ignoreSelfPackets)));
@@ -353,10 +336,6 @@ public class NettyDhcpServer
         	}
         	
         	if (v6NetIfs != null) {
-        		if (!v6SocketChecked) {
-        			// if in-use socket check has not been done yet, then do it
-        			checkSocket(v6Port);
-        		}
 	        	for (NetworkInterface netIf : v6NetIfs) {
 	        		// find the link local IPv6 address for this interface
 	        		InetAddress addr = Util.netIfIPv6LinkLocalAddress(netIf);
@@ -367,7 +346,7 @@ public class NettyDhcpServer
 	        		}
 	        		// local address for packets received on this channel
 		            final InetSocketAddress sockAddr = new InetSocketAddress(addr, v6Port); 
-
+		            checkSocket(sockAddr);
 		            Bootstrap bootstrap = new Bootstrap();
 		        	// Use OioDatagramChannels for IPv6 multicast interfaces
 		            // Netty 3.5+ supports NIO UDP Multicast Channels
@@ -382,7 +361,9 @@ public class NettyDhcpServer
 						@Override
 						protected void initChannel(DatagramChannel channel) throws Exception {
 			        		ChannelPipeline pipeline = channel.pipeline();
-				            pipeline.addLast("logger", new LoggingHandler());
+			        		if (log.isDebugEnabled()) {
+				            	pipeline.addLast("logger", new LoggingHandler());
+			        		}
 				            pipeline.addLast("decoder", 
 				            		new DhcpV6PacketDecoder(
 				            				new DhcpV6ChannelDecoder(sockAddr, ignoreSelfPackets)));
@@ -436,22 +417,22 @@ public class NettyDhcpServer
         log.info(channels.size() + " datagram channels configured");
         
     	Runtime.getRuntime().addShutdownHook(new Thread() {
+            @Override
             public void run() {
             	  shutdown();
                 }
             });
     }
     
-    private void checkSocket(int port) throws SocketException {
-    	DatagramSocket ds = null;
-    	try {
-    		log.info("Checking for existing socket on port=" + port);
-    		ds = new DatagramSocket(port);
-    	}
-    	finally {
-    		if (ds != null) {
-    			ds.close();
-    		}
+    /**
+     * Check if the socket is already in use on the host system 
+     */
+    private void checkSocket(InetSocketAddress socket) throws SocketException {
+    	if (!checkedSockets.contains(socket)) {
+			log.info("Checking for existing socket on " + socket);
+			try (DatagramSocket ds = new DatagramSocket(socket)) {
+				checkedSockets.add(socket);
+			}
     	}
     }
         
